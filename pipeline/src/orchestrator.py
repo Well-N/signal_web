@@ -1,6 +1,8 @@
+# -*- coding: utf-8 -*-
 """Main orchestrator coordinating the entire workflow."""
 
 import asyncio
+import os
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -14,7 +16,7 @@ from rich.console import Console
 
 from .console_icons import get_icons
 from .export.crawl_events import emit_event
-from .models import Config, ContentItem
+from .models import AIProvider, Config, ContentItem
 from .storage.manager import StorageManager, safe_output_path
 from .services.email import EmailManager
 from .services.webhook import WebhookNotifier
@@ -34,11 +36,13 @@ from .scrapers.google_news import GoogleNewsScraper
 from .ai.client import AIClient, create_ai_client
 from .ai.errors import AIProviderUnavailableError
 from .ai.analyzer import ContentAnalyzer
+from .ai.analysis_cache import AnalysisCache
 from .ai.summarizer import DailySummarizer
 from .ai.enricher import ContentEnricher, EnrichmentBatchResult
 from .ai.tokens import get_usage_snapshot
 from .processing import ProfileRegistry
 from .processing.content import COMMENTS_MARKER, split_content
+from .processing.source_selection import select_sources
 from .processing.tools import ToolRegistry
 from .export.json_export import export_brief_json
 
@@ -182,6 +186,7 @@ class HorizonOrchestrator:
     """Orchestrates the complete workflow for content aggregation and analysis."""
 
     icons = get_icons()
+    disabled_profiles: frozenset[str] = frozenset()
 
     def __init__(
         self,
@@ -199,6 +204,10 @@ class HorizonOrchestrator:
         """
         self.config = config
         self.storage = storage
+        self.disabled_profiles = frozenset(
+            profile for profile, settings in config.processing.profile_settings.items()
+            if not settings.enabled
+        )
         self.console = console or Console(stderr=True)
         self.icons = get_icons(config.display.icon_style)
         self.profiles = profiles or ProfileRegistry.load(
@@ -348,7 +357,7 @@ class HorizonOrchestrator:
                         else None
                     ),
                     is_primary=(lang == self.config.ai.languages[0]),
-                    wordcloud_items=analyzed_items,
+                    analyzed_items=analyzed_items,
                 )
                 self.console.print(
                     f"{self.icons['save']} Saved {lang.upper()} web JSON to: {export_path}\n"
@@ -476,42 +485,43 @@ class HorizonOrchestrator:
             List[ContentItem]: All fetched items
         """
         self.last_fetch_report = None
+        sources = select_sources(self.config.sources, self.disabled_profiles)
         async with httpx.AsyncClient(timeout=30.0) as client:
             tasks = []
 
             # GitHub sources
-            if self.config.sources.github:
-                github_scraper = GitHubScraper(self.config.sources.github, client)
+            if sources.github:
+                github_scraper = GitHubScraper(sources.github, client)
                 tasks.append(self._fetch_with_progress("GitHub", github_scraper, since))
 
             # Hacker News
-            if self.config.sources.hackernews.enabled:
-                hn_scraper = HackerNewsScraper(self.config.sources.hackernews, client)
+            if sources.hackernews.enabled:
+                hn_scraper = HackerNewsScraper(sources.hackernews, client)
                 tasks.append(self._fetch_with_progress("Hacker News", hn_scraper, since))
 
             # RSS feeds
-            if self.config.sources.rss:
+            if sources.rss:
                 from .extractors import ExtractorRegistry
                 rss_scraper = RSSScraper(
-                    self.config.sources.rss,
+                    sources.rss,
                     client,
                     ExtractorRegistry(self.config.extractors),
                 )
                 tasks.append(self._fetch_with_progress("RSS Feeds", rss_scraper, since))
 
             # Reddit
-            if self.config.sources.reddit.enabled:
-                reddit_scraper = RedditScraper(self.config.sources.reddit, client)
+            if sources.reddit.enabled:
+                reddit_scraper = RedditScraper(sources.reddit, client)
                 tasks.append(self._fetch_with_progress("Reddit", reddit_scraper, since))
 
             # Telegram
-            if self.config.sources.telegram.enabled:
-                telegram_scraper = TelegramScraper(self.config.sources.telegram, client)
+            if sources.telegram.enabled:
+                telegram_scraper = TelegramScraper(sources.telegram, client)
                 tasks.append(self._fetch_with_progress("Telegram", telegram_scraper, since))
 
             # Twitter (Apify or Playwright mode)
-            if self.config.sources.twitter and self.config.sources.twitter.enabled:
-                tw_cfg = self.config.sources.twitter
+            if sources.twitter and sources.twitter.enabled:
+                tw_cfg = sources.twitter
                 if tw_cfg.mode == "playwright":
                     twitter_scraper = TwitterPlaywrightScraper(tw_cfg)
                 else:
@@ -519,24 +529,24 @@ class HorizonOrchestrator:
                 tasks.append(self._fetch_with_progress("Twitter", twitter_scraper, since))
 
             # OpenBB (financial news / filings via the OpenBB Platform SDK)
-            if self.config.sources.openbb and self.config.sources.openbb.enabled:
-                openbb_scraper = OpenBBScraper(self.config.sources.openbb, client)
+            if sources.openbb and sources.openbb.enabled:
+                openbb_scraper = OpenBBScraper(sources.openbb, client)
                 tasks.append(self._fetch_with_progress("OpenBB", openbb_scraper, since))
 
             # OSS Insight trending repos
-            if self.config.sources.ossinsight and self.config.sources.ossinsight.enabled:
-                oss_scraper = OSSInsightScraper(self.config.sources.ossinsight, client)
+            if sources.ossinsight and sources.ossinsight.enabled:
+                oss_scraper = OSSInsightScraper(sources.ossinsight, client)
                 tasks.append(self._fetch_with_progress("OSS Insight", oss_scraper, since))
 
             # GDELT 2.0 DOC API (key-less global news)
-            if self.config.sources.gdelt and self.config.sources.gdelt.enabled:
-                gdelt_scraper = GDELTScraper(self.config.sources.gdelt, client)
+            if sources.gdelt and sources.gdelt.enabled:
+                gdelt_scraper = GDELTScraper(sources.gdelt, client)
                 tasks.append(self._fetch_with_progress("GDELT", gdelt_scraper, since))
 
             # Google News RSS (key-less news search)
-            if self.config.sources.google_news and self.config.sources.google_news.enabled:
+            if sources.google_news and sources.google_news.enabled:
                 gn_scraper = GoogleNewsScraper(
-                    self.config.sources.google_news,
+                    sources.google_news,
                     client,
                     ExtractorRegistry(self.config.extractors),
                 )
@@ -951,6 +961,8 @@ class HorizonOrchestrator:
         if not item.processing or not item.processing.analysis:
             return False
         profile_id = item.processing.classification.profile
+        if profile_id in self.disabled_profiles:
+            return False
         settings = self.config.processing.profile_settings.get(profile_id)
         effective_threshold = threshold
         if effective_threshold is None and settings is not None:
@@ -1141,6 +1153,7 @@ class HorizonOrchestrator:
             ai_client, self.profiles, console=self.console,
             concurrency=self.config.ai.analysis_concurrency,
             throttle_sec=self.config.ai.throttle_sec,
+            disabled_profiles=self.disabled_profiles,
         )
         await analyzer.analyze_batch(expanded)
 
@@ -1191,11 +1204,29 @@ class HorizonOrchestrator:
         """
         self.console.print(f"{self.icons['ai']} Analyzing content with AI...")
 
+        ai = self.config.ai
         ai_client = self.ai_client
-        analyzer = ContentAnalyzer(
-            ai_client, self.profiles, console=self.console,
-            concurrency=self.config.ai.analysis_concurrency,
-            throttle_sec=self.config.ai.throttle_sec,
-        )
 
-        return await analyzer.analyze_batch(items)
+        def create_analyzer(cache: AnalysisCache | None = None) -> ContentAnalyzer:
+            return ContentAnalyzer(
+                ai_client, self.profiles, console=self.console,
+                concurrency=ai.analysis_concurrency, throttle_sec=ai.throttle_sec,
+                cache=cache, disabled_profiles=self.disabled_profiles,
+            )
+
+        # The configured endpoint and model identify the actual scoring service.
+        # Provider chains can change services between requests and are not cached.
+        if ai.provider != AIProvider.OPENAI or not ai.base_url or ai.provider_chain:
+            return await create_analyzer().analyze_batch(items)
+
+        model_context = ai.model_dump(
+            mode="json",
+            include={"provider", "model", "base_url", "temperature", "max_tokens", "extra_body"},
+        )
+        model_context["request_headers"] = os.getenv("LLM_EXTRA_HEADERS", "")
+        model_context["credential"] = os.getenv(ai.api_key_env)
+        with AnalysisCache(self.storage.data_dir / "state" / "analysis-cache.sqlite3", model_context) as cache:
+            analyzer = create_analyzer(cache)
+            analyzed = await analyzer.analyze_batch(items)
+        self.console.print(f"   复用已有评分 {analyzer.cache_hits}/{len(items)} 条")
+        return analyzed

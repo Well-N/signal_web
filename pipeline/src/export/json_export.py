@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Export Horizon results into the stable JSON consumed by the web app.
 
 This adapter only reads Horizon's normalized ContentItem objects. It does not
@@ -88,7 +89,8 @@ def _section_for(stories: list[dict[str, Any]]) -> list[dict[str, Any]]:
         grouped.setdefault(str(key), []).append(story["id"])
     titles = {
         "ai-news": "AI 动态",
-        "finance-news": "财经",
+        "finance-news": "美股",
+        "a-share-news": "A股",
         "world-news": "世界大事",
         "startups": "创业",
         "cross-border": "跨境电商",
@@ -108,7 +110,9 @@ def _section_for(stories: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sections
 
 
-def _edges_for(stories: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _edges_for(
+    stories: list[dict[str, Any]], limit: int = 200
+) -> list[dict[str, Any]]:
     """Build explicit, explainable graph edges from shared tags."""
     tag_index: dict[str, list[str]] = {}
     for story in stories:
@@ -135,7 +139,7 @@ def _edges_for(stories: list[dict[str, Any]]) -> list[dict[str, Any]]:
                         "label": tag,
                     }
                 )
-                if len(edges) >= 200:
+                if len(edges) >= limit:
                     return edges
     return edges
 
@@ -148,12 +152,20 @@ def export_brief_json(
     summary_markdown: str,
     fetch_report: dict[str, Any] | None = None,
     is_primary: bool = False,
-    wordcloud_items: Iterable[ContentItem] | None = None,
+    analyzed_items: Iterable[ContentItem] | None = None,
 ) -> Path:
     """Write date-stamped and optionally latest JSON snapshots."""
     export_dir = Path(data_dir) / "export"
     export_dir.mkdir(parents=True, exist_ok=True)
     stories = [_story_for(item, language) for item in items]
+    analyzed_stories: list[dict[str, Any]] = []
+    if analyzed_items is not None:
+        analyzed_stories = [
+            story
+            for story in (_story_for(item, language) for item in analyzed_items)
+            if story["score"] is not None
+        ]
+        analyzed_stories.sort(key=lambda story: story["score"], reverse=True)
     payload = {
         "version": 1,
         "is_sample": False,
@@ -165,6 +177,8 @@ def export_brief_json(
         "sections": _section_for(stories),
         "stories": stories,
         "edges": _edges_for(stories),
+        "analyzed_stories": analyzed_stories,
+        "analyzed_edges": _edges_for(analyzed_stories, limit=600),
         "fetch_report": fetch_report or {},
         "stats": {
             "story_count": len(stories),
@@ -181,11 +195,7 @@ def export_brief_json(
             json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
-        cloud_stories = (
-            [_story_for(item, language) for item in wordcloud_items]
-            if wordcloud_items is not None
-            else stories
-        )
+        cloud_stories = analyzed_stories if analyzed_items is not None else stories
         cloud = build_wordcloud(cloud_stories, limit=4000)
         (export_dir / "wordcloud.json").write_text(
             json.dumps(cloud, ensure_ascii=False, indent=2) + "\n",

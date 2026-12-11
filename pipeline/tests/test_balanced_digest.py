@@ -54,6 +54,7 @@ def make_item(
 
 def make_orchestrator(digest: DigestConfig) -> HorizonOrchestrator:
     orchestrator = HorizonOrchestrator.__new__(HorizonOrchestrator)
+    orchestrator.disabled_profiles = frozenset()
     orchestrator.config = SimpleNamespace(
         digest=digest,
         processing=ProcessingConfig(
@@ -270,6 +271,7 @@ def test_appends_profiles_missing_from_configured_order() -> None:
     assert config.digest.profile_order == [
         "tech-news",
         "tech-blog",
+        "a-share-news",
         "ai-creator",
         "ai-news",
         "cross-border",

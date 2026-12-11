@@ -65,6 +65,19 @@ def test_timezone_less_pubdate_is_treated_as_utc() -> None:
     )
 
 
+def test_rss_source_headers_are_sent_with_request() -> None:
+    client = _make_feed_client(_FEED)
+    source = RSSSourceConfig(
+        name="Yahoo",
+        url="https://example.com/feed.xml",
+        headers={"User-Agent": "SignalWeb test"},
+    )
+
+    asyncio.run(RSSScraper([source], client).fetch(_SINCE))
+
+    assert client.get.call_args.kwargs["headers"] == {"User-Agent": "SignalWeb test"}
+
+
 def _make_registry(name: str, extractor):
     registry = MagicMock()
     registry.get.side_effect = lambda n: extractor if n == name else None

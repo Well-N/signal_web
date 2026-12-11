@@ -77,18 +77,4 @@
 
 ## 运行
 
-### 真实数据
-
-    cd F:\godot\ai-news-radar\pipeline
-    Copy-Item .env.signalweb.example .env
-    # 编辑 .env，填写 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL
-    cd ..
-    .\scripts\run_daily.ps1
-    .\scripts\start_web.ps1
-
-### 界面开发
-
-    cd F:\godot\ai-news-radar
-    .\scripts\start_demo.ps1
-
-演示模式使用 web/fixtures/sample-brief.json，只能用于界面开发，不应作为生产数据。
+桌面启动、网页开发与显式演示模式见 [README](../README.md#从源码运行)。

@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 import asyncio
 import json
 from datetime import datetime, timezone
@@ -6,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 import src.ai.analyzer as analyzer_module
+from src.ai.analysis_cache import AnalysisCache
 from src.ai.analyzer import ContentAnalyzer
 from src.ai.prompting.analysis import analysis_system_prompt
 from src.models import ContentArtifact, ContentItem, SourceType
@@ -26,6 +28,32 @@ def _make_item(item_id: str) -> ContentItem:
         published_at=datetime(2026, 4, 26, tzinfo=timezone.utc),
         profile="tech-news",
     )
+
+
+def test_reuses_successful_score_across_runs_only_for_same_request(tmp_path):
+    requests = []
+
+    async def complete(**request):
+        requests.append(request)
+        return '{"score":8,"summary":"A useful update","reason":"Material","tags":[]}'
+
+    async def analyze(model, content):
+        item = _make_item("rss:test:cache")
+        item.content = content
+        with AnalysisCache(tmp_path / "analysis.sqlite3", {"model": model}) as cache:
+            analyzer = ContentAnalyzer(SimpleNamespace(complete=complete), PROFILES, cache=cache)
+            [result] = await analyzer.analyze_batch([item])
+            assert result.processing.analysis.score == 8
+            return analyzer.cache_hits
+
+    async def run():
+        assert await analyze("model-a", "First article revision") == 0
+        assert await analyze("model-a", "First article revision") == 1
+        assert await analyze("model-a", "Updated article body") == 0
+        assert await analyze("model-b", "First article revision") == 0
+
+    asyncio.run(run())
+    assert len(requests) == 3
 
 
 def test_analyze_batch_does_not_sleep_by_default(monkeypatch):

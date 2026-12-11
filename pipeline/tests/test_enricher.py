@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 import asyncio
 import json
 from datetime import datetime, timezone
@@ -588,3 +589,37 @@ def test_history_search_reuses_one_call_for_both_languages(tmp_path, monkeypatch
         assert artifact.sources[0].url == "https://example.com/preview"
         assert artifact.sources[0].title.startswith("2026-04-01")
         assert artifact.blocks[-1].source_refs == ["tool-1-1"]
+
+
+def test_independent_searches_overlap_and_keep_planned_citation_ids():
+    async def run():
+        second_started = asyncio.Event()
+        completed = []
+
+        async def complete(**request):
+            return json.dumps({
+                "tool_requests": [
+                    {"block_id": block, "tool": "web_search",
+                     "arguments": {"query": block}, "purpose": "Context"}
+                    for block in ("background", "impact")
+                ]
+            })
+
+        async def execute(*, request_id, block_id, **kwargs):
+            if block_id == "background":
+                await second_started.wait()
+            else:
+                second_started.set()
+            completed.append(block_id)
+            return ToolResult(request_id, block_id, "web_search", [])
+
+        tools = SimpleNamespace(names={"web_search", "history_search"}, execute=execute)
+        enricher = ContentEnricher(SimpleNamespace(complete=complete), PROFILES, ["zh"], tools=tools, concurrency=2)
+        result = await asyncio.wait_for(enricher._plan_and_execute_tools(make_item(), PROFILES.get("tech-news")), timeout=1)
+
+        assert completed == ["impact", "background"]
+        assert [(r.block_id, r.request_id) for r in result] == [
+            ("background", "tool-1"), ("impact", "tool-2"),
+        ]
+
+    asyncio.run(run())

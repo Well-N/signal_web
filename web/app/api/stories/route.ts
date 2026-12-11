@@ -8,5 +8,10 @@ export async function GET() {
   if (!result.brief) {
     return NextResponse.json({ error: result.error }, { status: 404 });
   }
-  return NextResponse.json({ stories: result.brief.stories, edges: result.brief.edges });
+  return NextResponse.json({
+    stories: result.brief.stories,
+    edges: result.brief.edges,
+    analyzed_stories: result.brief.analyzed_stories ?? [],
+    analyzed_edges: result.brief.analyzed_edges ?? [],
+  });
 }

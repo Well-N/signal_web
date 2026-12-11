@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Core data models for Horizon."""
 
 from datetime import datetime, timezone
@@ -81,6 +82,21 @@ class ContentBlock(BaseModel):
     content: str
     source_refs: List[str] = Field(default_factory=list)
     primary: bool = False
+
+    @model_validator(mode="after")
+    def validate_market_view(self) -> "ContentBlock":
+        if self.id == "market_view":
+            if self.title not in {"利好", "利空"}:
+                raise ValueError("market_view title must be 利好 or 利空")
+            text = self.content.strip()
+            if (
+                not text
+                or len(text) > 60
+                or len(text.splitlines()) != 1
+                or any(mark in text.rstrip("。！？.!?") for mark in "。！？!?")
+            ):
+                raise ValueError("market_view must contain one sentence of at most 60 characters")
+        return self
 
 
 class ContentArtifact(BaseModel):
@@ -295,6 +311,7 @@ class RSSSourceConfig(BaseModel):
     content_extractor: Optional[str] = None
     max_items: Optional[int] = None
     profile: ProfileRoute = None
+    headers: Optional[Dict[str, str]] = None
 
 
 class RedditSubredditConfig(BaseModel):
@@ -551,6 +568,7 @@ class ProfileSettingsConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    enabled: bool = True
     threshold: Optional[float] = Field(default=None, ge=0, le=10)
     topic_dedup: bool = True
 

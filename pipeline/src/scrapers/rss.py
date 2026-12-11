@@ -88,7 +88,11 @@ class RSSScraper(BaseScraper):
         last_error: Optional[Exception] = None
         for attempt in range(2):
             try:
-                response = await self.client.get(feed_url, follow_redirects=True)
+                response = await self.client.get(
+                    feed_url,
+                    follow_redirects=True,
+                    headers=source.headers,
+                )
                 response.raise_for_status()
                 break
             except (httpx.TransportError, httpx.HTTPStatusError) as exc:

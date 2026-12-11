@@ -1,14 +1,18 @@
-# macOS 云端构建
+# GitHub 发布与 macOS 安装
 
-Windows 上编辑代码并推送到 GitHub。仓库根目录的 `.github/workflows/build-macos.yml` 在 GitHub 的 macOS 构建机上分别生成 Apple Silicon（arm64）和 Intel（x64）版本。所有构建依赖仅安装在临时云端机器上。
+## 版本发布
 
-## 下载
+1. 更新 `desktop/package.json` 和锁文件中的桌面版本，提交源码。
+2. 为该提交推送同版本标签。例如桌面版本为 `0.1.19` 时，使用 `v0.1.19`。
+3. GitHub Actions 校验标签，构建并验证 Windows x64、Apple Silicon 和 Intel Mac。通过后将安装文件附到该版本的 GitHub Release。
 
-1. 打开仓库的 **Actions → Build macOS app**。
-2. 选择最新一次成功的运行，在 **Artifacts** 下载与 Mac 芯片对应的 `SignalWeb-mac-arm64` 或 `SignalWeb-mac-x64`。
-3. 解压 Actions 产物后，选用 DMG 安装；ZIP 含相同架构的应用。
+普通源码提交继续跑验证和试构建。用户从 Releases 下载安装文件，Git 源码快照独立由标签生成。 [工作流](../.github/workflows/build-macos.yml)
 
-此构建使用临时签名，供本人试用。正式对外分发需 Apple Developer ID 签名和公证。首次打开如遇 macOS 安全提示，需在系统设置中明确允许。没有在 GitHub 配置、上传或嵌入新闻 API Key；用户首次打开应用后在设置页填写，密钥保存在 Mac 系统钥匙串。
+## 安装到 Mac
+
+在 [GitHub Releases](https://github.com/Well-N/signal_web/releases) 的 Assets 中，Apple 芯片选择 `arm64`，Intel 芯片选择 `x64`。DMG 和 ZIP 都包含对应架构的应用。
+
+Mac 包采用临时签名。首次打开如遇 macOS 安全提示，可在系统设置中核对并允许。首次进入应用后填写自己的模型 API Key，密钥保存在系统钥匙串。
 
 ## 验证范围
 

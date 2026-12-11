@@ -1,9 +1,10 @@
-name: Build macOS app
+name: Validate and release SignalWeb
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ['v*']
     paths:
       - .github/workflows/build-macos.yml
       - android/**
@@ -15,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: signalweb-macos-build
+  group: signalweb-build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -29,6 +30,11 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Verify release tag
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p "require('./desktop/package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -68,6 +74,37 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+
+  windows:
+    if: github.ref_type == 'tag'
+    needs: validate
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - name: Install build dependencies
+        run: |
+          npm ci --prefix web
+          npm ci --prefix desktop
+          python -m venv pipeline/.venv
+      - name: Build and verify Windows installer
+        run: node desktop/scripts/package-win.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SignalWeb-win-x64
+          path: desktop/dist/SignalWeb-Setup-*-x64.exe
+          if-no-files-found: error
 
   macos:
     needs: validate
@@ -131,3 +168,27 @@ jobs:
             desktop/dist/SignalWeb-*-mac-${{ matrix.arch }}.dmg
             desktop/dist/SignalWeb-*-mac-${{ matrix.arch }}.zip
           if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: SignalWeb-{win-x64,mac-arm64,mac-x64}
+      - name: Publish verified desktop packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "SignalWeb $version" --generate-notes \
+            "release-assets/SignalWeb-win-x64/SignalWeb-Setup-$version-x64.exe" \
+            "release-assets/SignalWeb-mac-arm64/SignalWeb-$version-mac-arm64.dmg" \
+            "release-assets/SignalWeb-mac-arm64/SignalWeb-$version-mac-arm64.zip" \
+            "release-assets/SignalWeb-mac-x64/SignalWeb-$version-mac-x64.dmg" \
+            "release-assets/SignalWeb-mac-x64/SignalWeb-$version-mac-x64.zip"

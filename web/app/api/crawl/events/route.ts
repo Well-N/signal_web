@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { NextResponse } from "next/server";
+import { pipelineDataPath } from "@/lib/pipeline-paths";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,14 +18,8 @@ type CrawlEvent = {
   percent?: number;
 };
 
-function pipelineDir() {
-  return process.env.SIGNALWEB_PIPELINE_DIR
-    ? path.resolve(process.env.SIGNALWEB_PIPELINE_DIR)
-    : path.resolve(process.cwd(), "../pipeline");
-}
-
 export async function GET() {
-  const file = path.join(pipelineDir(), "data", "state", "crawl-events.jsonl");
+  const file = pipelineDataPath("state", "crawl-events.jsonl");
   let raw = "";
   try {
     raw = await readFile(file, "utf8");

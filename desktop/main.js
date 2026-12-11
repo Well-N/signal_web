@@ -11,6 +11,13 @@ const {
   writeFileSync,
 } = require("node:fs");
 const path = require("node:path");
+const {
+  clearServerState,
+  killProcessTree,
+  readServerState,
+  waitForPortClosed,
+  writeServerState,
+} = require("./server-lifecycle");
 
 app.setName("SignalWeb");
 
@@ -23,6 +30,79 @@ const webDir = isDev
   : path.join(process.resourcesPath, "web");
 
 let packagedPipelineDir;
+
+function serverStateFile() {
+  return path.join(app.getPath("userData"), "local-server.json");
+}
+
+function startupLogPath() {
+  return path.join(app.getPath("userData"), "startup.log");
+}
+
+function appendStartupLog(value) {
+  appendFileSync(startupLogPath(), String(value));
+}
+
+function recordServer(child) {
+  if (!Number.isInteger(child.pid)) return;
+  try {
+    writeServerState(serverStateFile(), {
+      pid: child.pid,
+      port,
+      token: instanceToken,
+      started_at: new Date().toISOString(),
+    });
+  } catch (error) {
+    appendStartupLog(new Date().toISOString() + " 无法保存本地服务状态：" + error.message + "\n");
+  }
+}
+
+function forgetServerState() {
+  try {
+    clearServerState(serverStateFile());
+  } catch (error) {
+    appendStartupLog(new Date().toISOString() + " 无法清理本地服务状态：" + error.message + "\n");
+  }
+}
+
+async function reapStaleServer() {
+  const file = serverStateFile();
+  const state = readServerState(file);
+  if (!state) {
+    forgetServerState();
+    return;
+  }
+  let ownsPort = false;
+  try {
+    const response = await fetch("http://127.0.0.1:" + state.port + "/api/health", {
+      cache: "no-store",
+      headers: { "x-signalweb-instance-token": state.token },
+      signal: AbortSignal.timeout(1500),
+    });
+    ownsPort = response.status === 204;
+  } catch {
+    ownsPort = false;
+  }
+  if (!ownsPort) {
+    forgetServerState();
+    return;
+  }
+  killProcessTree(state.pid);
+  if (!(await waitForPortClosed(state.port, 5000))) {
+    throw new Error("上次启动的本地服务仍在监听端口 " + state.port + "，无法安全重启");
+  }
+  forgetServerState();
+  appendStartupLog(new Date().toISOString() + " 回收残留本地服务：端口 " + state.port + "\n");
+}
+
+function stopServer() {
+  const child = serverProcess;
+  serverProcess = null;
+  if (child && child.exitCode === null && child.signalCode === null) {
+    killProcessTree(child.pid);
+  }
+  forgetServerState();
+}
 
 function copyDirectory(source, destination) {
   mkdirSync(destination, { recursive: true });
@@ -178,60 +258,58 @@ async function waitForServer() {
 async function startServer() {
   port = await localPort();
   baseUrl = "http://127.0.0.1:" + port;
+  let args;
+  const env = {
+    ...process.env,
+    ELECTRON_RUN_AS_NODE: "1",
+    SIGNALWEB_INSTANCE_TOKEN: instanceToken,
+  };
   if (isDev) {
-    const builtWeb = existsSync(path.join(webDir, ".next", "BUILD_ID"));
-    const serveBuilt = builtWeb && process.env.SIGNALWEB_DEV_WEB !== "1";
-    serverProcess = spawn(
-      process.platform === "win32" ? "npm.cmd" : "npm",
-      serveBuilt
-        ? ["start", "--", "-p", String(port), "-H", "127.0.0.1"]
-        : ["run", "dev", "--", "--port", String(port), "--hostname", "127.0.0.1"],
-      {
-        cwd: webDir,
-        env: {
-          ...process.env,
-          SIGNALWEB_DEMO: process.env.SIGNALWEB_DEMO ?? "0",
-          SIGNALWEB_INSTANCE_TOKEN: instanceToken,
-        },
-        windowsHide: true,
-        stdio: "ignore",
-        shell: process.platform === "win32",
-      },
-    );
+    const nextCli = path.join(webDir, "node_modules", "next", "dist", "bin", "next");
+    if (!existsSync(nextCli)) {
+      throw new Error("缺少 Next.js 运行文件，请先在 web 目录安装依赖。");
+    }
+    args = [nextCli, "dev", "--port", String(port), "--hostname", "127.0.0.1"];
   } else {
     packagedPipelineDir = prepareInstalledData();
-    const standaloneDir = webDir;
-    const python = process.platform === "darwin"
+    const mac = process.platform === "darwin";
+    const python = mac
       ? path.join(process.resourcesPath, "python", "signalweb-runner", "signalweb-runner")
       : path.join(process.resourcesPath, "python", "python.exe");
-    if (!existsSync(python) || !existsSync(path.join(standaloneDir, "server.js"))) {
+    const serverEntry = path.join(webDir, "server.js");
+    if (!existsSync(python) || !existsSync(serverEntry)) {
       throw new Error("安装文件不完整，请重新安装织讯。");
     }
-    const log = path.join(app.getPath("userData"), "startup.log");
-    serverProcess = spawn(process.execPath, [path.join(standaloneDir, "server.js")], {
-      cwd: standaloneDir,
-      env: {
-        ...process.env,
-        ELECTRON_RUN_AS_NODE: "1",
-        NODE_ENV: "production",
-        HOSTNAME: "127.0.0.1",
-        PORT: String(port),
-        SIGNALWEB_PIPELINE_DIR: packagedPipelineDir,
-        ...(process.platform === "darwin"
-          ? { SIGNALWEB_RUNNER: python }
-          : { SIGNALWEB_PYTHON: python }),
-        SIGNALWEB_DATA_DIR: path.join(packagedPipelineDir, "data", "export"),
-        SIGNALWEB_DEMO: "0",
-        SIGNALWEB_INSTANCE_TOKEN: instanceToken,
-      },
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+    args = [serverEntry];
+    Object.assign(env, {
+      NODE_ENV: "production",
+      HOSTNAME: "127.0.0.1",
+      PORT: String(port),
+      SIGNALWEB_PIPELINE_DIR: packagedPipelineDir,
+      [mac ? "SIGNALWEB_RUNNER" : "SIGNALWEB_PYTHON"]: python,
+      SIGNALWEB_DATA_DIR: path.join(packagedPipelineDir, "data", "export"),
+      SIGNALWEB_DEMO: "0",
     });
-    serverProcess.stdout.on("data", (chunk) => appendFileSync(log, chunk));
-    serverProcess.stderr.on("data", (chunk) => appendFileSync(log, chunk));
-    serverProcess.on("error", (error) => appendFileSync(log, String(error) + "\n"));
   }
+  serverProcess = spawn(process.execPath, args, {
+    cwd: webDir,
+    env,
+    windowsHide: true,
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  serverProcess.stdout.on("data", appendStartupLog);
+  serverProcess.stderr.on("data", appendStartupLog);
+  serverProcess.on("error", (error) => appendStartupLog(String(error) + "\n"));
+  recordServer(serverProcess);
+  serverProcess.once("exit", (code, signal) => {
+    appendStartupLog(
+      new Date().toISOString() + " 本地服务退出：" + (code ?? signal) + "\n",
+    );
+    forgetServerState();
+  });
   if (!(await waitForServer())) {
+    stopServer();
     throw new Error("本地 Web 服务没有在 60 秒内启动");
   }
 }
@@ -305,6 +383,7 @@ app.whenReady().then(async () => {
   if (!gotLock) return;
   app.setAppUserModelId("com.signalweb.desktop");
   try {
+    await reapStaleServer();
     await startServer();
     await createWindow();
   } catch (error) {
@@ -326,8 +405,20 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
+let shutdownStarted = false;
 app.on("before-quit", () => {
-  if (serverProcess && !serverProcess.killed) {
-    serverProcess.kill();
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  appendStartupLog(new Date().toISOString() + " 正在关闭本地服务\n");
+  stopServer();
+});
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => app.quit());
+}
+
+process.on("exit", () => {
+  if (serverProcess && Number.isInteger(serverProcess.pid)) {
+    killProcessTree(serverProcess.pid);
   }
 });

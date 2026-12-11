@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Profile-driven content enrichment."""
 
 import asyncio
@@ -131,6 +132,8 @@ class ContentEnricher:
         self.console = console or Console(stderr=True)
         self.tools = tools or ToolRegistry()
         self.concurrency = max(concurrency, 1)
+        self.model_slots = asyncio.Semaphore(self.concurrency)
+        self.tool_slots = asyncio.Semaphore(self.concurrency)
         self._validate_profile_tools()
 
     def _validate_profile_tools(self) -> None:
@@ -149,7 +152,8 @@ class ContentEnricher:
         stop=stop_after_attempt(3), wait=wait_exponential(min=2, max=10), reraise=True,
     )
     async def _complete(self, **kwargs: Any) -> str:
-        return await self.client.complete(**kwargs)
+        async with self.model_slots:
+            return await self.client.complete(**kwargs)
 
     async def _complete_model(
         self,
@@ -183,12 +187,12 @@ class ContentEnricher:
         raise ValueError(error_message) from validation_error
 
     async def enrich_batch(self, items: list[ContentItem]) -> EnrichmentBatchResult:
-        semaphore = asyncio.Semaphore(self.concurrency)
+        article_slots = asyncio.Semaphore(self.concurrency)
 
         async def process(
             item: ContentItem, task_id: TaskID
         ) -> tuple[str, Optional[Exception]]:
-            async with semaphore:
+            async with article_slots:
                 try:
                     await self._enrich_item(item)
                 except AIProviderUnavailableError:
@@ -299,7 +303,7 @@ class ContentEnricher:
             error_message="Invalid enrichment tool plan",
         )
 
-        results = []
+        requests = []
         seen = set()
         history_requested = False
         for request in plan.tool_requests[:MAX_TOOL_REQUESTS]:
@@ -317,16 +321,20 @@ class ContentEnricher:
             if key in seen:
                 continue
             seen.add(key)
-            results.append(
-                await self.tools.execute(
-                    request_id=f"tool-{len(results) + 1}",
+            requests.append(request)
+
+        async def execute(index: int, request: ToolRequest) -> ToolResult:
+            async with self.tool_slots:
+                return await self.tools.execute(
+                    request_id=f"tool-{index}",
                     block_id=request.block_id,
                     tool=request.tool,
                     arguments=request.arguments,
                     current_item=item,
                 )
-            )
-        return results
+        return await gather_ai_tasks([
+            execute(index, request) for index, request in enumerate(requests, start=1)
+        ])
 
     async def _generate_artifact(
         self,

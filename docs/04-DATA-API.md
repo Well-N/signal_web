@@ -21,6 +21,12 @@ Horizon data/export/latest.json
 
 下文的数据表和 REST API 是升级到 Postgres/FastAPI 时的契约。MVP 可以先保持响应字段一致，内部仍读文件。
 
+### 1.2 当前 JSON 的阅读与网络字段
+
+- `stories` 与 `edges` 只包含入选日报的新闻，供首页、市场页和 PDF 使用。
+- `analyzed_stories` 与 `analyzed_edges` 包含本次 AI 评分成功的全部新闻，供网络页使用；评分失败的条目不进入网络。
+- `sections` 只引用 `stories`。未入选条目可能没有富化摘要和双语字段，详情页使用原始标题、评分理由和原文链接。
+
 ## 2. 实体关系
 
 ```mermaid

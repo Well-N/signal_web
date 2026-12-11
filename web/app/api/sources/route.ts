@@ -1,30 +1,17 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/json-request";
+import { NEWS_TOPICS } from "@/lib/news-topics";
+import { pipelineDataPath } from "@/lib/pipeline-paths";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-function pipelineDir() {
-  return process.env.SIGNALWEB_PIPELINE_DIR
-    ? path.resolve(process.env.SIGNALWEB_PIPELINE_DIR)
-    : path.resolve(process.cwd(), "../pipeline");
-}
-
 function configPath() {
-  return path.join(pipelineDir(), "data", "config.json");
+  return pipelineDataPath("config.json");
 }
 
 type RssFeed = { name: string; url: string; enabled: boolean; profile: string };
-
-const SECTION_KEYWORDS = [
-  { profile: "ai-news", name: "Google News AI" },
-  { profile: "finance-news", name: "Google News 财经" },
-  { profile: "world-news", name: "Google News 世界大事" },
-  { profile: "solopreneur", name: "Google News 创业" },
-  { profile: "cross-border", name: "Google News 跨境" },
-] as const;
 
 function isGoogleNewsSearchUrl(value: string) {
   try {
@@ -43,10 +30,8 @@ function googleNewsQuery(value: string) {
   }
 }
 
-function googleNewsUrl(query: string, template?: string) {
-  const url = template
-    ? new URL(template)
-    : new URL("https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en");
+function googleNewsUrl(query: string, template: string) {
+  const url = new URL(template);
   url.searchParams.set("q", query);
   return url.toString();
 }
@@ -56,36 +41,38 @@ function sectionKeywords(
   rss: Record<string, unknown>[],
 ) {
   const result: Record<string, string> = {};
-  for (const section of SECTION_KEYWORDS) {
-    if (section.profile === "ai-news") {
-      result[section.profile] = String(googleNews.query ?? "");
+  for (const section of NEWS_TOPICS) {
+    if (section.id === "ai-news") {
+      result[section.id] = String(googleNews.query ?? "");
       continue;
     }
     const feed = rss.find(
       (entry) =>
-        String(entry.profile ?? "") === section.profile &&
+        String(entry.profile ?? "") === section.id &&
         isGoogleNewsSearchUrl(String(entry.url ?? "")),
     );
-    result[section.profile] = feed ? googleNewsQuery(String(feed.url ?? "")) : "";
+    result[section.id] = feed ? googleNewsQuery(String(feed.url ?? "")) : "";
   }
   return result;
 }
 
-function sectionThresholds(config: Record<string, unknown>) {
+function sectionPreferences(config: Record<string, unknown>) {
   const processing = (config.processing ?? {}) as Record<string, unknown>;
   const profileSettings = (processing.profile_settings ?? {}) as Record<string, unknown>;
-  const result: Record<string, number | null> = {};
-  for (const section of SECTION_KEYWORDS) {
-    const settings = (profileSettings[section.profile] ?? {}) as Record<string, unknown>;
+  const section_thresholds: Record<string, number | null> = {};
+  const section_enabled: Record<string, boolean> = {};
+  for (const section of NEWS_TOPICS) {
+    const settings = (profileSettings[section.id] ?? {}) as Record<string, unknown>;
+    section_enabled[section.id] = settings.enabled !== false;
     const raw = settings.threshold;
     if (raw === null || raw === undefined || raw === "") {
-      result[section.profile] = null;
+      section_thresholds[section.id] = null;
       continue;
     }
     const threshold = Number(raw);
-    result[section.profile] = Number.isFinite(threshold) ? threshold : null;
+    section_thresholds[section.id] = Number.isFinite(threshold) ? threshold : null;
   }
-  return result;
+  return { section_thresholds, section_enabled };
 }
 
 async function readConfig() {
@@ -112,7 +99,7 @@ function summarize(config: Record<string, unknown>) {
       country: String(gn.country ?? "US"),
     },
     section_keywords: sectionKeywords(gn, rss),
-    section_thresholds: sectionThresholds(config),
+    ...sectionPreferences(config),
     rss: rss.map((feed) => ({
       name: String(feed.name ?? ""),
       url: String(feed.url ?? ""),
@@ -155,6 +142,15 @@ export async function POST(request: Request) {
   const incomingGn = (payload.google_news ?? {}) as Record<string, unknown>;
   const incomingKeywords = (payload.section_keywords ?? {}) as Record<string, unknown>;
   const incomingThresholds = (payload.section_thresholds ?? {}) as Record<string, unknown>;
+  const incomingEnabled = payload.section_enabled;
+  if (incomingEnabled !== undefined && (
+    !incomingEnabled || typeof incomingEnabled !== "object" || Array.isArray(incomingEnabled) ||
+    Object.entries(incomingEnabled).some(([id, enabled]) =>
+      typeof enabled !== "boolean" || !NEWS_TOPICS.some((section) => section.id === id),
+    )
+  )) {
+    return NextResponse.json({ ok: false, error: "板块开关必须使用有效板块和布尔值" }, { status: 400 });
+  }
   const incomingRss = Array.isArray(payload.rss) ? (payload.rss as Record<string, unknown>[]) : null;
   if (!incomingRss) {
     return NextResponse.json({ ok: false, error: "rss 必须是数组" }, { status: 400 });
@@ -184,22 +180,27 @@ export async function POST(request: Request) {
     const processing = (config.processing ?? {}) as Record<string, unknown>;
     const profileSettings = (processing.profile_settings ?? {}) as Record<string, unknown>;
 
-    for (const section of SECTION_KEYWORDS) {
-      if (!(section.profile in incomingThresholds)) continue;
-      const raw = incomingThresholds[section.profile];
-      const previous = (profileSettings[section.profile] ?? {}) as Record<string, unknown>;
+    if (incomingEnabled) {
+      for (const [id, enabled] of Object.entries(incomingEnabled)) {
+        profileSettings[id] = { ...(profileSettings[id] as Record<string, unknown>), enabled };
+      }
+    }
+    for (const section of NEWS_TOPICS) {
+      if (!(section.id in incomingThresholds)) continue;
+      const raw = incomingThresholds[section.id];
+      const previous = (profileSettings[section.id] ?? {}) as Record<string, unknown>;
       if (raw === null || raw === "") {
-        profileSettings[section.profile] = { ...previous, threshold: null };
+        profileSettings[section.id] = { ...previous, threshold: null };
         continue;
       }
       const threshold = Number(raw);
       if (!Number.isFinite(threshold) || threshold < 0 || threshold > 10) {
         return NextResponse.json(
-          { ok: false, error: `${section.profile} 的评分阈值必须在 0 到 10 之间` },
+          { ok: false, error: `${section.id} 的评分阈值必须在 0 到 10 之间` },
           { status: 400 },
         );
       }
-      profileSettings[section.profile] = {
+      profileSettings[section.id] = {
         ...previous,
         threshold: Math.round(threshold * 10) / 10,
       };
@@ -233,12 +234,12 @@ export async function POST(request: Request) {
     });
 
     const configuredFeeds = sources.rss as Record<string, unknown>[];
-    for (const section of SECTION_KEYWORDS) {
-      if (section.profile === "ai-news") continue;
-      const keyword = String(incomingKeywords[section.profile] ?? "").trim();
+    for (const section of NEWS_TOPICS) {
+      if (section.id === "ai-news" || !(section.id in incomingKeywords)) continue;
+      const keyword = String(incomingKeywords[section.id] ?? "").trim();
       const index = configuredFeeds.findIndex(
         (entry) =>
-          String(entry.profile ?? "") === section.profile &&
+          String(entry.profile ?? "") === section.id &&
           isGoogleNewsSearchUrl(String(entry.url ?? "")),
       );
       if (!keyword) {
@@ -250,17 +251,17 @@ export async function POST(request: Request) {
           ...configuredFeeds[index],
           url: googleNewsUrl(keyword, String(configuredFeeds[index].url ?? "")),
           enabled: true,
-          category: section.profile,
-          profile: section.profile,
+          category: section.id,
+          profile: section.id,
         };
       } else {
         configuredFeeds.push({
-          name: section.name,
-          url: googleNewsUrl(keyword),
+          name: section.feedName,
+          url: googleNewsUrl(keyword, section.searchUrl),
           enabled: true,
-          category: section.profile,
-          profile: section.profile,
-          content_extractor: "trafilatura",
+          category: section.id,
+          profile: section.id,
+          ...(section.id === "a-share-news" ? {} : { content_extractor: "trafilatura" }),
           max_items: 8,
         });
       }

@@ -45,6 +45,7 @@ def make_item(item_id: str) -> ContentItem:
 
 def make_orchestrator() -> HorizonOrchestrator:
     orchestrator = object.__new__(HorizonOrchestrator)
+    orchestrator.disabled_profiles = frozenset()
     orchestrator.console = Console(file=StringIO())
     orchestrator.last_fetch_report = None
     orchestrator.webhook_notifier = None

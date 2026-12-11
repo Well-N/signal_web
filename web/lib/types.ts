@@ -81,6 +81,8 @@ export type Brief = {
   sections: Section[];
   stories: Story[];
   edges: GraphEdge[];
+  analyzed_stories?: Story[];
+  analyzed_edges?: GraphEdge[];
   fetch_report?: FetchReport;
   stats: {
     story_count: number;

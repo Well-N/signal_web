@@ -899,10 +899,45 @@ html[data-theme="dark"] .app-shell--warm .message--error {
   font-size: var(--text-sm);
 }
 
-.checkbox-row input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--cobalt);
+.toggle-switch {
+  appearance: none;
+  display: inline-grid;
+  align-items: center;
+  flex: none;
+  width: 2.375rem;
+  height: 1.375rem;
+  padding: 0.1875rem;
+  border-radius: 999px;
+  background: #555a68;
+  cursor: pointer;
+  transition: background var(--dur-short) var(--ease-out);
+}
+
+.toggle-switch::before {
+  content: "";
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--paper);
+  transition: transform var(--dur-short) var(--ease-out);
+}
+
+.toggle-switch:checked {
+  background: var(--cobalt);
+}
+
+.toggle-switch:checked::before {
+  transform: translateX(1rem);
+}
+
+.toggle-switch:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+
+.toggle-switch:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .actions {
@@ -1756,6 +1791,51 @@ html[data-theme="dark"] .app-shell--warm .message--error {
   grid-column: 1 / -1;
 }
 
+.section-keyword-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  min-height: 1.375rem;
+}
+
+.source-note {
+  margin: 0 0 var(--space-md);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 1.7;
+}
+
+.section-source {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.section-source > * + * {
+  margin-left: 0.5rem;
+}
+
+.section-source > * + *::before {
+  content: "·";
+  margin-right: 0.4rem;
+  color: var(--text-3);
+}
+
+.section-source strong {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.section-source a {
+  color: var(--text-2);
+}
+
+.section-source--off {
+  color: var(--error-ink);
+}
+
 .section-keyword-grid .field {
   height: 46px;
   min-height: 46px;
@@ -1830,7 +1910,7 @@ html[data-theme="dark"] .app-shell--warm .message--error {
 
 .rss-row {
   display: grid;
-  grid-template-columns: 20px minmax(0, 0.55fr) minmax(0, 1.15fr) 132px auto;
+  grid-template-columns: max-content minmax(0, 0.55fr) minmax(0, 1.15fr) 132px auto;
   gap: var(--space-sm);
   align-items: center;
 }
@@ -1866,12 +1946,6 @@ html[data-theme="dark"] .app-shell--warm .message--error {
   min-height: 36px;
   padding: 0 var(--space-xs);
   font-size: var(--text-xs);
-}
-
-.rss-row input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--cobalt);
 }
 
 .key--small {

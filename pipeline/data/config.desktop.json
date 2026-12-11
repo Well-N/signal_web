@@ -15,7 +15,7 @@
   },
   "processing": {
     "profiles_dir": "profiles",
-    "default_profile": "ai-news",
+    "default_profile": "finance-news",
     "profile_settings": {
       "ai-news": {
         "threshold": 6,
@@ -36,6 +36,10 @@
       "cross-border": {
         "threshold": 6,
         "topic_dedup": true
+      },
+      "a-share-news": {
+        "threshold": 6,
+        "topic_dedup": true
       }
     }
   },
@@ -45,7 +49,7 @@
   "sources": {
     "github": [],
     "hackernews": {
-      "enabled": true,
+      "enabled": false,
       "fetch_top_stories": 30,
       "min_score": 50,
       "profile": "ai-news"
@@ -54,7 +58,7 @@
       {
         "name": "Simon Willison",
         "url": "https://simonwillison.net/atom/everything/",
-        "enabled": true,
+        "enabled": false,
         "category": "ai-news",
         "profile": "ai-news",
         "content_extractor": "trafilatura",
@@ -63,7 +67,7 @@
       {
         "name": "vLLM Blog",
         "url": "https://vllm.ai/blog/rss.xml",
-        "enabled": true,
+        "enabled": false,
         "category": "tooling",
         "profile": "ai-news",
         "content_extractor": "trafilatura",
@@ -72,7 +76,7 @@
       {
         "name": "Hugging Face Blog",
         "url": "https://huggingface.co/blog/feed.xml",
-        "enabled": true,
+        "enabled": false,
         "category": "tooling",
         "profile": "ai-news",
         "content_extractor": "trafilatura",
@@ -81,7 +85,7 @@
       {
         "name": "TechCrunch AI",
         "url": "https://techcrunch.com/category/artificial-intelligence/feed/",
-        "enabled": true,
+        "enabled": false,
         "category": "ai-news",
         "profile": "ai-news",
         "content_extractor": "trafilatura",
@@ -90,7 +94,7 @@
       {
         "name": "The Verge AI",
         "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
-        "enabled": true,
+        "enabled": false,
         "category": "ai-news",
         "profile": "ai-news",
         "content_extractor": "trafilatura",
@@ -99,7 +103,7 @@
       {
         "name": "MarkTechPost",
         "url": "https://www.marktechpost.com/feed/",
-        "enabled": true,
+        "enabled": false,
         "category": "ai-news",
         "profile": "ai-news",
         "content_extractor": "trafilatura",
@@ -108,7 +112,7 @@
       {
         "name": "OpenAI News",
         "url": "https://openai.com/news/rss.xml",
-        "enabled": true,
+        "enabled": false,
         "category": "ai-news",
         "profile": "ai-news",
         "content_extractor": "trafilatura",
@@ -117,7 +121,7 @@
       {
         "name": "Google AI Blog",
         "url": "https://blog.google/technology/ai/rss/",
-        "enabled": true,
+        "enabled": false,
         "category": "ai-news",
         "profile": "ai-news",
         "content_extractor": "trafilatura",
@@ -142,16 +146,17 @@
         "max_items": 10
       },
       {
-        "name": "Google News 财经",
-        "url": "https://news.google.com/rss/search?q=stock+market+OR+Federal+Reserve+OR+earnings&hl=en-US&gl=US&ceid=US%3Aen",
+        "name": "Google News 美股",
+        "url": "https://news.google.com/rss/search?q=%22US+stocks%22+OR+%22S%26P+500%22+OR+Nasdaq+OR+%22Federal+Reserve%22+OR+%22US+inflation%22&hl=en-US&gl=US&ceid=US%3Aen",
         "enabled": true,
         "profile": "finance-news",
-        "category": "finance-news"
+        "category": "finance-news",
+        "max_items": 20
       },
       {
         "name": "YC Blog",
         "url": "https://www.ycombinator.com/blog/rss",
-        "enabled": true,
+        "enabled": false,
         "category": "solopreneur",
         "profile": "solopreneur",
         "content_extractor": "trafilatura",
@@ -160,7 +165,7 @@
       {
         "name": "Google News 跨境",
         "url": "https://news.google.com/rss/search?q=Trending+Products+OR+Viral+Products+OR+Trending+Consumer+Products+OR+Viral+Gadgets+OR+Best-Selling+Products+OR+Best+Sellers+OR+Trending+Items+OR+Hot+Selling+Products+OR+Emerging+Product+Trends+OR+New+Product+Trends+OR+Fast-Moving+Consumer+Goods+OR+Winning+Products+OR+TikTok+Made+Me+Buy+It+OR+TikTok+Viral+Products+OR+TikTok+Shop+Best+Sellers+OR+Amazon+Best+Sellers+OR+Amazon+Product+Trends+OR+Temu+Best+Sellers+OR+Temu+Trending+Products+OR+AliExpress+Best+Sellers+OR+Shopify+Trending+Products+OR+Cross-Border+E-Commerce+OR+Cross-Border+E-Commerce+Trends+OR+E-Commerce+Product+Trends+OR+Consumer+Demand+Trends+OR+Product+Sourcing+OR+Wholesale+Products+OR+Small+Commodity+Exports+OR+Low-Cost+High-Demand+Products+OR+Seasonal+Products+OR+Product+Market+Research+OR+Yiwu+OR+Yiwu+Market&hl=en-US&gl=US&ceid=US%3Aen",
-        "enabled": true,
+        "enabled": false,
         "category": "cross-border",
         "profile": "cross-border",
         "content_extractor": "trafilatura",
@@ -169,7 +174,7 @@
       {
         "name": "Google News 创业",
         "url": "https://news.google.com/rss/search?q=solopreneur+OR+indie+hacker+OR+one-person+business&hl=en-US&gl=US&ceid=US%3Aen",
-        "enabled": true,
+        "enabled": false,
         "category": "solopreneur",
         "profile": "solopreneur",
         "content_extractor": "trafilatura",
@@ -178,7 +183,7 @@
       {
         "name": "Modern Retail",
         "url": "https://www.modernretail.co/feed/",
-        "enabled": true,
+        "enabled": false,
         "category": "cross-border",
         "profile": "cross-border",
         "content_extractor": "trafilatura",
@@ -187,7 +192,7 @@
       {
         "name": "SaaStr",
         "url": "https://www.saastr.com/feed/",
-        "enabled": true,
+        "enabled": false,
         "category": "solopreneur",
         "profile": "solopreneur",
         "content_extractor": "trafilatura",
@@ -196,7 +201,7 @@
       {
         "name": "Product Hunt",
         "url": "https://www.producthunt.com/feed",
-        "enabled": true,
+        "enabled": false,
         "category": "solopreneur",
         "profile": "solopreneur",
         "content_extractor": "trafilatura",
@@ -205,7 +210,7 @@
       {
         "name": "HN Show",
         "url": "https://hnrss.org/show",
-        "enabled": true,
+        "enabled": false,
         "category": "solopreneur",
         "profile": "solopreneur",
         "content_extractor": "trafilatura",
@@ -218,6 +223,57 @@
         "category": "world-news",
         "profile": "world-news",
         "content_extractor": "trafilatura",
+        "max_items": 8
+      },
+      {
+        "name": "Google News A股",
+        "url": "https://news.google.com/rss/search?q=A%E8%82%A1+OR+%E4%B8%8A%E8%AF%81%E6%8C%87%E6%95%B0+OR+%E6%B2%AA%E6%B7%B1300+OR+%22%E4%B8%AD%E5%9B%BD%E5%A4%AE%E8%A1%8C%22&hl=zh-CN&gl=CN&ceid=CN%3Azh-Hans",
+        "enabled": true,
+        "profile": "a-share-news",
+        "category": "a-share-news",
+        "max_items": 20
+      },
+      {
+        "name": "Yahoo Finance 标普500",
+        "url": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC&region=US&lang=en-US",
+        "enabled": true,
+        "category": "finance-news",
+        "profile": "finance-news",
+        "max_items": 8,
+        "headers": {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36"
+        }
+      },
+      {
+        "name": "美联储货币政策",
+        "url": "https://www.federalreserve.gov/feeds/press_monetary.xml",
+        "enabled": true,
+        "category": "finance-news",
+        "profile": "finance-news",
+        "max_items": 8
+      },
+      {
+        "name": "SEC 新闻稿",
+        "url": "https://www.sec.gov/news/pressreleases.rss",
+        "enabled": true,
+        "category": "finance-news",
+        "profile": "finance-news",
+        "max_items": 8
+      },
+      {
+        "name": "中新网财经",
+        "url": "https://www.chinanews.com.cn/rss/finance.xml",
+        "enabled": true,
+        "category": "a-share-news",
+        "profile": "a-share-news",
+        "max_items": 8
+      },
+      {
+        "name": "国家统计局最新发布",
+        "url": "https://www.stats.gov.cn/sj/zxfb/rss.xml",
+        "enabled": true,
+        "category": "a-share-news",
+        "profile": "a-share-news",
         "max_items": 8
       }
     ],
@@ -271,7 +327,7 @@
       "profile": "ai-news"
     },
     "google_news": {
-      "enabled": true,
+      "enabled": false,
       "query": "artificial intelligence OR OpenAI OR Anthropic OR LLM",
       "language": "en",
       "country": "US",
@@ -281,5 +337,35 @@
       "profile": "ai-news",
       "content_extractor": "trafilatura"
     }
+  },
+  "digest": {
+    "max_items": 28,
+    "profile_order": [
+      "finance-news",
+      "a-share-news",
+      "world-news"
+    ],
+    "category_groups": {
+      "us-stocks": {
+        "limit": 10,
+        "categories": [
+          "finance-news"
+        ]
+      },
+      "a-shares": {
+        "limit": 10,
+        "categories": [
+          "a-share-news"
+        ]
+      },
+      "world": {
+        "limit": 8,
+        "categories": [
+          "world-news"
+        ]
+      }
+    },
+    "default_group": "other",
+    "default_group_limit": 4
   }
 }

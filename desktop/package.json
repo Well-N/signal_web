@@ -1,14 +1,13 @@
 {
   "name": "signalweb-desktop",
-  "version": "0.1.8",
+  "version": "0.1.19",
   "description": "织讯 SignalWeb desktop shell",
   "main": "main.js",
   "scripts": {
     "dev": "electron .",
-    "start": "electron .",
     "dist:win": "node scripts/package-win.cjs",
     "dist:mac": "node scripts/package-mac.cjs",
-    "pack:win": "electron-builder --win --dir",
+    "test:lifecycle": "node scripts/smoke-server-lifecycle.cjs",
     "test:package": "node scripts/smoke-package.cjs"
   },
   "author": "SignalWeb",
@@ -28,6 +27,7 @@
     },
     "files": [
       "main.js",
+      "server-lifecycle.js",
       "preload.js"
     ],
     "extraResources": [
@@ -35,7 +35,8 @@
         "from": "staging/web",
         "to": "web",
         "filter": [
-          "**/*"
+          "**/*",
+          "!node_modules/**"
         ]
       },
       {

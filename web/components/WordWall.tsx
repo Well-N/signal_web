@@ -53,11 +53,12 @@ function computeLayout(
   const usableH = Math.max(1, height - MARGIN * 2);
   const maxWeight = list[0]?.weight || 1;
   const maxLog = Math.log(maxWeight + 1);
-  const maxSize = Math.min(64, Math.max(36, width * 0.034));
+  // Triple the original type scale so the highest-weight term anchors the wall.
+  const maxSize = Math.min(192, Math.max(108, width * 0.102));
   const minSize = 4.6;
   const sizes = list.map((word) => {
     const share = Math.log(word.weight + 1) / maxLog;
-    return minSize + Math.pow(share, 2.7) * (maxSize - minSize);
+    return minSize + Math.pow(share, 4.8) * (maxSize - minSize);
   });
 
   let estimate = 0;
@@ -68,9 +69,9 @@ function computeLayout(
     estimate += Math.max(textWidth, size) * size * 1.08;
   });
   const target = usableW * usableH * 0.52;
-  const scale = Math.min(1.18, Math.max(0.52, Math.sqrt(target / Math.max(estimate, 1))));
+  const scale = Math.min(1.18, Math.max(0.78, Math.sqrt(target / Math.max(estimate, 1))));
   for (let index = 0; index < sizes.length; index += 1) {
-    sizes[index] = Math.min(72, Math.max(3.6, sizes[index] * scale));
+    sizes[index] = Math.min(216, Math.max(3.6, sizes[index] * scale));
   }
 
   const cell = 2;
@@ -168,7 +169,7 @@ function computeLayout(
     const longEnglish = /^[A-Za-z][A-Za-z0-9.+#-]{6,}$/.test(word.text);
     let size = sizes[index];
     let rotation: 0 | 90 =
-      index >= 12 && size < maxSize * 0.72 && (index % 11 === 0 || (longEnglish && index % 5 === 0))
+      index >= 12 && size < maxSize * 0.24 && (index % 11 === 0 || (longEnglish && index % 5 === 0))
         ? 90
         : 0;
     let spot: ReturnType<typeof attempt> = null;

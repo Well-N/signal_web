@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { AppHeader } from "../../components/AppHeader";
+import { NEWS_TOPICS } from "@/lib/news-topics";
 
 type Settings = {
   endpoint: string;
@@ -16,6 +17,7 @@ type Settings = {
   notify_enabled?: boolean;
   report_dir?: string;
   pdf_style?: string;
+  retention_days?: number;
   updated_at?: string;
 };
 
@@ -71,24 +73,9 @@ type SourceConfig = {
   google_news: { enabled: boolean; query: string; max_results: number; language: string; country: string };
   rss: { name: string; url: string; enabled: boolean; profile: string }[];
   section_keywords: Record<string, string>;
+  section_enabled: Record<string, boolean>;
   section_thresholds: Record<string, number | null>;
 };
-
-const TOPICS = [
-  { id: "ai-news", label: "AI 资讯" },
-  { id: "finance-news", label: "财经" },
-  { id: "world-news", label: "世界大事" },
-  { id: "solopreneur", label: "创业" },
-  { id: "cross-border", label: "跨境电商" },
-];
-
-const SECTION_KEYWORD_OPTIONS = [
-  { id: "ai-news", label: "AI 资讯", placeholder: "AI OR OpenAI OR Anthropic OR LLM" },
-  { id: "finance-news", label: "财经", placeholder: "stock market OR Federal Reserve OR earnings" },
-  { id: "world-news", label: "世界大事", placeholder: "world news OR geopolitics OR conflict" },
-  { id: "solopreneur", label: "创业", placeholder: "solopreneur OR indie hacker OR one-person business" },
-  { id: "cross-border", label: "跨境电商", placeholder: "cross-border ecommerce OR Amazon seller" },
-];
 
 function isGoogleNewsSearchFeed(value: string) {
   try {
@@ -205,6 +192,7 @@ export default function SetupPage() {
   const [wecomWebhook, setWecomWebhook] = useState("");
   const [reportDir, setReportDir] = useState("");
   const [pdfStyle, setPdfStyle] = useState("grid");
+  const [retentionDays, setRetentionDays] = useState("90");
   const [deliverySaving, setDeliverySaving] = useState(false);
   const [deliveryMessage, setDeliveryMessage] = useState("");
   const [deliveryError, setDeliveryError] = useState("");
@@ -275,6 +263,7 @@ export default function SetupPage() {
           setNotifyWecom(Boolean(payload.status.settings.notify_wecom));
           setReportDir(payload.status.settings.report_dir || payload.status.default_report_dir || "");
           setPdfStyle(payload.status.settings.pdf_style || "grid");
+          setRetentionDays(String(payload.status.settings.retention_days ?? 90));
         }
       } else if (payload.error) {
         setError(payload.error);
@@ -570,7 +559,7 @@ export default function SetupPage() {
       if (payload.sources) setSources(payload.sources);
       setSourceMessage(
         scope === "sections"
-          ? "板块设置已保存，下次运行按新关键词和评分阈值筛选。"
+          ? "板块设置已保存，下次运行生效。"
           : "来源设置已保存，下次运行按新设置抓取。",
       );
     } catch (caught) {
@@ -611,6 +600,11 @@ export default function SetupPage() {
       setDeliveryError("启用企业微信投递前，需要填写企业微信机器人 Webhook。");
       return;
     }
+    const retention = Number(retentionDays);
+    if (!Number.isInteger(retention) || retention < 0 || retention > 3650) {
+      setDeliveryError("数据保留天数必须是 0 到 3650 之间的整数。");
+      return;
+    }
     setDeliverySaving(true);
     setDeliveryError("");
     setDeliveryMessage("");
@@ -628,6 +622,7 @@ export default function SetupPage() {
           wecom_webhook: wecomWebhook.trim(),
           report_dir: reportDir.trim(),
           pdf_style: pdfStyle,
+          retention_days: retention,
         }),
       });
       const payload = (await response.json()) as Record<string, unknown>;
@@ -703,6 +698,12 @@ export default function SetupPage() {
           }
         : prev,
     );
+  }
+
+  function updateSectionEnabled(profile: string, enabled: boolean) {
+    setSources((prev) => prev
+      ? { ...prev, section_enabled: { ...prev.section_enabled, [profile]: enabled } }
+      : prev);
   }
 
   function updateFeed(index: number, patch: Partial<SourceConfig["rss"][number]>) {
@@ -950,6 +951,8 @@ export default function SetupPage() {
                 disabled={deliverySaving}
                 onChange={(event) => void toggleDeliveryOption("schedule_enabled", event.target.checked)}
                 type="checkbox"
+                role="switch"
+                className="toggle-switch"
               />
               每日自动运行
             </label>
@@ -960,6 +963,8 @@ export default function SetupPage() {
                 disabled={!startupAvailable || startupBusy}
                 onChange={(event) => void toggleStartup(event.target.checked)}
                 type="checkbox"
+                role="switch"
+                className="toggle-switch"
               />
               开机自启动
             </label>
@@ -970,6 +975,8 @@ export default function SetupPage() {
                 disabled={deliverySaving}
                 onChange={(event) => void toggleDeliveryOption("notify_enabled", event.target.checked)}
                 type="checkbox"
+                role="switch"
+                className="toggle-switch"
               />
               每日推送
             </label>
@@ -987,6 +994,8 @@ export default function SetupPage() {
                   <input
                     id="notify-feishu"
                     type="checkbox"
+                    role="switch"
+                    className="toggle-switch"
                     checked={notifyFeishu}
                     onChange={(event) => setNotifyFeishu(event.target.checked)}
                   />
@@ -1016,6 +1025,8 @@ export default function SetupPage() {
                   <input
                     id="notify-wecom"
                     type="checkbox"
+                    role="switch"
+                    className="toggle-switch"
                     checked={notifyWecom}
                     onChange={(event) => setNotifyWecom(event.target.checked)}
                   />
@@ -1067,6 +1078,23 @@ export default function SetupPage() {
                 </div>
                 <span className="field-hint">
                   默认放在文档目录下的 SignalWeb Reports；文件名为 signalweb-日期-风格.pdf。
+                </span>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="retention-days">数据保留天数</label>
+                <input
+                  id="retention-days"
+                  className="field"
+                  type="number"
+                  min={0}
+                  max={3650}
+                  step={1}
+                  value={retentionDays}
+                  onChange={(event) => setRetentionDays(event.target.value)}
+                />
+                <span className="field-hint">
+                  每天成功生成日报后，删除早于该天数的日期 JSON、摘要和 PDF；0 表示永久保留。摘要同时用于历史检索。
                 </span>
               </div>
 
@@ -1143,17 +1171,47 @@ export default function SetupPage() {
               <div className="source-block source-block--keywords">
                 <div className="source-block__head">
                   <h3>板块设置</h3>
-                  <span>关键词与 AI 入选评分</span>
+                  <span>采集开关、关键词与评分</span>
                 </div>
+                <p className="source-note">
+                  美股、A股和世界大事以 Google News RSS 搜索为主，官方 RSS 在下方「RSS 订阅」补充。搜索关键词在这里管理，Google News 源不会重复出现在 RSS 列表。
+                </p>
                 <div className="section-keyword-grid">
-                  {SECTION_KEYWORD_OPTIONS.map((topic) => {
+                  {NEWS_TOPICS.map((topic) => {
                     const keyword = sources.section_keywords?.[topic.id] || "";
+                    const feed = sources.rss.find(
+                      (entry) =>
+                        entry.profile === topic.id &&
+                        isGoogleNewsSearchFeed(entry.url),
+                    );
+                    const sectionOn = sources.section_enabled[topic.id];
+                    const sourceName =
+                      topic.id === "ai-news"
+                        ? "Google News 通用检索"
+                        : feed?.name || topic.feedName + "（未创建）";
+                    const sourceEnabled =
+                      topic.id === "ai-news"
+                        ? sources.google_news.enabled
+                        : Boolean(feed?.enabled);
                     return (
                       <div className="form-field" key={topic.id}>
-                        <label htmlFor={`keyword-${topic.id}`}>
-                          {topic.label}
-                          {!keyword.trim() ? <span className="keyword-empty-label"> · 未设置</span> : null}
-                        </label>
+                        <div className="section-keyword-title">
+                          <label htmlFor={`keyword-${topic.id}`}>
+                            {topic.label}
+                            {!keyword.trim() && sources.section_enabled[topic.id]
+                              ? <span className="keyword-empty-label"> · 未设置</span>
+                              : null}
+                          </label>
+                          <input
+                            className="toggle-switch"
+                            type="checkbox"
+                            role="switch"
+                            aria-label={`采集${topic.label}`}
+                            checked={sources.section_enabled[topic.id]}
+                            onChange={(event) => updateSectionEnabled(topic.id, event.target.checked)}
+                            disabled={sourceSaving}
+                          />
+                        </div>
                         <textarea
                           id={`keyword-${topic.id}`}
                           className={keyword.trim() ? "field" : "field field--empty-keyword"}
@@ -1169,6 +1227,18 @@ export default function SetupPage() {
                             }
                           }}
                         />
+                        <div className="section-source">
+                          <span>搜索源</span>
+                          <strong>{sourceName}</strong>
+                          <span className={sectionOn && sourceEnabled ? "" : "section-source--off"}>
+                            {!sectionOn ? "板块已关闭" : sourceEnabled ? "已启用" : "源未启用"}
+                          </span>
+                          {feed ? (
+                            <a href={feed.url} target="_blank" rel="noreferrer" title={feed.url}>
+                              查看搜索源
+                            </a>
+                          ) : null}
+                        </div>
                       </div>
                     );
                   })}
@@ -1183,7 +1253,7 @@ export default function SetupPage() {
                     <span>满分 10 分</span>
                   </div>
                   <div className="section-threshold-grid">
-                    {SECTION_KEYWORD_OPTIONS.map((topic) => (
+                    {NEWS_TOPICS.map((topic) => (
                       <div className="form-field" key={topic.id}>
                         <label htmlFor={`threshold-${topic.id}`}>{topic.label}</label>
                         <input
@@ -1213,7 +1283,7 @@ export default function SetupPage() {
                   >
                     {sourceSaving ? "保存中…" : "保存板块设置"}
                   </button>
-                  <span>保存后会更新板块关键词和新闻入选阈值。</span>
+                  <span>关闭的板块下次运行不采集，飞书日报也不显示。</span>
                 </div>
                 <p
                   className={sourceError ? "message message--error" : "message message--ok"}
@@ -1228,6 +1298,8 @@ export default function SetupPage() {
                   <input
                     id="hn-enabled"
                     type="checkbox"
+                    role="switch"
+                    className="toggle-switch"
                     checked={sources.hackernews.enabled}
                     onChange={(event) => updateHn({ enabled: event.target.checked })}
                   />
@@ -1266,6 +1338,8 @@ export default function SetupPage() {
                     <input
                       id="gn-enabled"
                       type="checkbox"
+                      role="switch"
+                      className="toggle-switch"
                       checked={sources.google_news.enabled}
                       onChange={(event) => updateGn({ enabled: event.target.checked })}
                     />
@@ -1294,8 +1368,11 @@ export default function SetupPage() {
                   <h3>RSS 订阅</h3>
                   <span>{sources.rss.filter((feed) => !isGoogleNewsSearchFeed(feed.url)).length} 个</span>
                 </div>
+                <span className="field-hint">
+                  Google News 市场搜索源由上方「板块设置」管理，此处只列出手动 RSS 订阅。
+                </span>
                 <div className="rss-groups">
-                  {TOPICS.map((topic) => {
+                  {NEWS_TOPICS.map((topic) => {
                     const rows = sources.rss
                       .map((feed, index) => ({ feed, index }))
                       .filter(
@@ -1315,6 +1392,8 @@ export default function SetupPage() {
                             <li className="rss-row" key={index}>
                               <input
                                 type="checkbox"
+                                role="switch"
+                                className="toggle-switch"
                                 checked={feed.enabled}
                                 aria-label="启用这个订阅"
                                 onChange={(event) => updateFeed(index, { enabled: event.target.checked })}
@@ -1339,7 +1418,7 @@ export default function SetupPage() {
                                 aria-label="所属主题"
                                 onChange={(event) => updateFeed(index, { profile: event.target.value })}
                               >
-                                {TOPICS.map((option) => (
+                                {NEWS_TOPICS.map((option) => (
                                   <option key={option.id} value={option.id}>{option.label}</option>
                                 ))}
                               </select>

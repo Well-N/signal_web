@@ -2,6 +2,7 @@ import "server-only";
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { exportPath } from "./pipeline-paths";
 import type { Brief } from "./types";
 
 export type BriefLoadResult = {
@@ -17,27 +18,13 @@ export type WordCloudPayload = {
   stories: number;
 };
 
-function dataPath(): string {
-  if (process.env.SIGNALWEB_DATA_DIR) {
-    return path.resolve(process.env.SIGNALWEB_DATA_DIR, "latest.json");
-  }
-  return path.resolve(process.cwd(), "../pipeline/data/export/latest.json");
-}
-
 function demoPath(): string {
   return path.resolve(process.cwd(), "fixtures/sample-brief.json");
 }
 
-function wordCloudPath(): string {
-  if (process.env.SIGNALWEB_DATA_DIR) {
-    return path.resolve(process.env.SIGNALWEB_DATA_DIR, "wordcloud.json");
-  }
-  return path.resolve(process.cwd(), "../pipeline/data/export/wordcloud.json");
-}
-
 export async function loadWordCloud(): Promise<WordCloudPayload | null> {
   try {
-    const raw = await readFile(wordCloudPath(), "utf8");
+    const raw = await readFile(exportPath("wordcloud.json"), "utf8");
     const parsed = JSON.parse(raw) as WordCloudPayload;
     if (!parsed || !Array.isArray(parsed.words) || !parsed.words.length) return null;
     return parsed;
@@ -48,7 +35,7 @@ export async function loadWordCloud(): Promise<WordCloudPayload | null> {
 
 export async function loadBrief(): Promise<BriefLoadResult> {
   const useDemo = process.env.SIGNALWEB_DEMO === "1";
-  const sourcePath = useDemo ? demoPath() : dataPath();
+  const sourcePath = useDemo ? demoPath() : exportPath("latest.json");
 
   try {
     const raw = await readFile(sourcePath, "utf8");
@@ -64,6 +51,13 @@ export async function loadBrief(): Promise<BriefLoadResult> {
         error: "数据格式不符合约定：" + sourcePath,
         sourcePath,
       };
+    }
+    // The demo fixture is explicitly sample data. Give its network view the
+    // selected sample stories without changing production payload semantics.
+    if (useDemo && (parsed as Brief).is_sample) {
+      const sample = parsed as Brief;
+      sample.analyzed_stories ??= sample.stories;
+      sample.analyzed_edges ??= sample.edges;
     }
     return { brief: parsed as Brief, error: null, sourcePath };
   } catch (error) {
@@ -88,5 +82,9 @@ export async function loadBrief(): Promise<BriefLoadResult> {
 }
 
 export function storyById(brief: Brief, id: string) {
-  return brief.stories.find((story) => story.id === id) ?? null;
+  return (
+    brief.stories.find((story) => story.id === id) ??
+    brief.analyzed_stories?.find((story) => story.id === id) ??
+    null
+  );
 }

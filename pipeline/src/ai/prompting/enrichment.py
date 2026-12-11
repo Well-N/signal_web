@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Prompt construction for profile-driven content enrichment."""
 
 from ...models import ContentItem
@@ -7,6 +8,12 @@ from ...processing.tools import ToolResult
 from .common import EVIDENCE_RULES, UNTRUSTED_INPUT_RULE
 
 MAX_TOOL_REQUESTS = 3
+
+MARKET_VIEW_TARGETS = {
+    "finance-news": "美股大盘（标普 500 等宽基指数）",
+    "a-share-news": "A股大盘（沪深 300 等宽基指数）",
+    "world-news": "受到最直接影响的美股或 A 股大盘",
+}
 
 GROUNDING_RULES = f"""- Treat the source item as the primary account of what happened.
 - Use tool results only as supporting context or fact verification, never as a replacement for the source.
@@ -115,6 +122,18 @@ def artifact_prompt(
         + (" optional" if block.optional else " required")
         for block in blocks
     )
+    market_view = ""
+    if any(block.id == "market_view" for block in blocks):
+        target = MARKET_VIEW_TARGETS[profile.id]
+        market_view = f"""
+# 首页 AI 简评
+
+判断该新闻在接下来 1–3 个交易日对{target}的可能影响。
+- 仅当报道提供了明确的传导依据时，新增 `market_view`，其 `title` 必须是 `利好` 或 `利空`。
+- `content` 用一句不超过 60 字的简体中文交代受影响的大盘及传导原因。此块固定用中文，不写 Markdown、风险套话或交易建议，不重复标签。
+- 个股或行业影响不足以推断大盘方向。如果证据不足、利弊相抵或美股与 A 股方向相反且无法判断主导影响，省略此块。
+- 不把过去的指数涨跌当成未来方向，也不虚构市场预期、政策落地或指数影响。
+"""
     return f"""{profile.enrichment_prompt}
 
 # Target language
@@ -124,6 +143,7 @@ Write the complete artifact in {target_language_instruction(language)}.
 # Grounding rules
 
 {GROUNDING_RULES}
+{market_view}
 
 # Block contract
 

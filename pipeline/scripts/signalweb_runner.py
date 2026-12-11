@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """SignalWeb desktop runner.
 
 Commands:
@@ -43,6 +44,7 @@ KEYRING_FEISHU = "feishu-webhook"
 KEYRING_WECOM = "wecom-webhook"
 TASK_NAME = "SignalWebDaily"
 PDF_STYLE_IDS = {"grid", "darkroom", "atelier", "riso"}
+DEFAULT_RETENTION_DAYS = 90
 PDF_STYLE_ALIASES = {
     "cobalt-ledger": "grid",
     "ivory-editorial": "atelier",
@@ -109,6 +111,16 @@ def default_report_dir() -> Path:
     return Path.home() / "Documents" / "SignalWeb Reports"
 
 
+def validate_retention_days(value: Any) -> int:
+    text = str(value).strip()
+    if not text.isdigit():
+        raise RunnerError("数据保留天数必须是整数")
+    days = int(text)
+    if days < 0 or days > 3650:
+        raise RunnerError("数据保留天数必须在 0 到 3650 之间")
+    return days
+
+
 def normalize_settings(settings: dict[str, Any]) -> dict[str, Any]:
     if "notify_enabled" not in settings:
         settings["notify_enabled"] = bool(
@@ -118,6 +130,10 @@ def normalize_settings(settings: dict[str, Any]) -> dict[str, Any]:
     settings.setdefault("notify_wecom", False)
     settings.setdefault("report_dir", str(default_report_dir()))
     settings.setdefault("pdf_style", "grid")
+    if "retention_days" not in settings:
+        settings["retention_days"] = DEFAULT_RETENTION_DAYS
+    else:
+        settings["retention_days"] = validate_retention_days(settings["retention_days"])
     if not settings.get("report_dir"):
         settings["report_dir"] = str(default_report_dir())
     settings["pdf_style"] = PDF_STYLE_ALIASES.get(settings.get("pdf_style"), settings.get("pdf_style"))
@@ -200,6 +216,8 @@ def delivery_field_changes(
         if style not in PDF_STYLE_IDS:
             raise RunnerError("未知 PDF 风格")
         settings["pdf_style"] = style
+    if "retention_days" in payload:
+        settings["retention_days"] = validate_retention_days(payload["retention_days"])
     if "time" in payload:
         settings["time"] = validate_time(str(payload["time"]))
     if "schedule_enabled" in payload:
@@ -361,6 +379,9 @@ def validate_settings(payload: dict[str, Any]) -> dict[str, Any]:
     pdf_style = PDF_STYLE_ALIASES.get(pdf_style, pdf_style)
     if pdf_style not in PDF_STYLE_IDS:
         raise RunnerError("未知 PDF 风格")
+    retention_days = validate_retention_days(
+        payload.get("retention_days", DEFAULT_RETENTION_DAYS)
+    )
     return normalize_settings({
         "endpoint": endpoint.rstrip("/"),
         "model": model,
@@ -378,6 +399,7 @@ def validate_settings(payload: dict[str, Any]) -> dict[str, Any]:
         ),
         "report_dir": report_dir,
         "pdf_style": pdf_style,
+        "retention_days": retention_days,
         "updated_at": datetime.now(timezone.utc).isoformat(),
     })
 
@@ -689,6 +711,22 @@ def run_pipeline() -> dict[str, Any]:
         lock.release()
 
 
+def prune_old_reports(
+    settings: dict[str, Any],
+    latest: dict[str, Any],
+    report_dir: Path,
+) -> dict[str, Any]:
+    from src.storage.retention import prune_daily_artifacts
+
+    return prune_daily_artifacts(
+        ROOT / "data" / "export",
+        ROOT / "data" / "summaries",
+        report_dir,
+        int(settings.get("retention_days", DEFAULT_RETENTION_DAYS)),
+        latest.get("date"),
+    )
+
+
 def _run_pipeline_locked() -> dict[str, Any]:
     # The Windows scheduled task starts with System32 as its working directory.
     # Resolve config.profiles_dir and docs paths from the pipeline root instead.
@@ -737,6 +775,21 @@ def _run_pipeline_locked() -> dict[str, Any]:
             pdf_path = generate_report_pdf(latest_path, report_dir, settings["pdf_style"])
         except Exception as exc:
             raise RunnerError("PDF 生成失败：" + str(exc)) from exc
+        try:
+            retention = prune_old_reports(settings, latest, report_dir)
+        except (OSError, ValueError) as exc:
+            retention = {"enabled": False, "deleted": 0, "error": str(exc)}
+            if sys.stderr is not None:
+                print(f"旧日报清理失败：{exc}", file=sys.stderr)
+        else:
+            if retention["deleted"]:
+                print(
+                    f"已清理 {retention['deleted']} 个超过 "
+                    f"{retention['retention_days']} 天的日报文件",
+                    file=sys.stderr,
+                )
+            for error in retention["errors"]:
+                print(f"旧日报清理警告：{error}", file=sys.stderr)
         notifications = send_daily(
             latest,
             pdf_path,
@@ -744,6 +797,7 @@ def _run_pipeline_locked() -> dict[str, Any]:
             wecom_url=webhook("wecom"),
             feishu_enabled=bool(settings.get("notify_enabled")) and bool(settings.get("notify_feishu")),
             wecom_enabled=bool(settings.get("notify_enabled")) and bool(settings.get("notify_wecom")),
+            disabled_profiles=orchestrator.disabled_profiles,
         )
         emit_event("stage", stage="pdf", percent=98)
         result = {
@@ -756,6 +810,7 @@ def _run_pipeline_locked() -> dict[str, Any]:
             "pdf_path": str(pdf_path),
             "pdf_style": settings["pdf_style"],
             "report_dir": str(report_dir),
+            "retention": retention,
             "notifications": notifications,
         }
         save_run_status(result)

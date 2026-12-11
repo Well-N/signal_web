@@ -21,6 +21,12 @@
         "primary": true
       },
       {
+        "id": "market_view",
+        "type": "section",
+        "tools": [],
+        "optional": true
+      },
+      {
         "id": "context",
         "type": "section",
         "tools": [

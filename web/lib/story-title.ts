@@ -7,3 +7,11 @@ export function storyTitle(story: Story) {
   }
   return title;
 }
+
+export function storyDisplayTitle(story: Story) {
+  const title = story.bilingual?.title;
+  return {
+    zh: title?.zh?.trim() || story.artifact?.title?.trim() || story.title,
+    en: title?.en?.trim() || "",
+  };
+}

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { storyTitle } from "../../lib/story-title";
+import { storyDisplayTitle } from "../../lib/story-title";
 import { AppHeader } from "../../components/AppHeader";
 import { EmptyBrief } from "../../components/EmptyBrief";
 import { ScoreBadge } from "../../components/ScoreBadge";
@@ -19,6 +19,19 @@ export default async function NetworkPage() {
     );
   }
   const brief = result.brief;
+  const analyzedStories = brief.analyzed_stories;
+  const analyzedEdges = brief.analyzed_edges;
+  if (!Array.isArray(analyzedStories) || !Array.isArray(analyzedEdges)) {
+    return (
+      <div className="app-shell app-shell--warm">
+        <AppHeader date={brief.date} active="网络" themeSwitch />
+        <EmptyBrief
+          message="这份简报还没有全部分析数据。请运行一次抓取与导出后刷新。"
+          sourcePath={result.sourcePath}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell app-shell--warm">
@@ -32,7 +45,7 @@ export default async function NetworkPage() {
         <header className="page-head">
           <div className="page-head__copy">
             <h1>信息网络</h1>
-            <p>每个节点是一个事件簇，连线来自共享标签。点击节点查看事件，拖动和缩放查看局部关系。</p>
+            <p>这里显示本次 AI 分析过的全部新闻，包括未入选日报的条目。连线来自共享标签，点击节点查看事件。</p>
           </div>
           <Link href="/" className="text-link">返回简报</Link>
         </header>
@@ -45,30 +58,33 @@ export default async function NetworkPage() {
 
         <div className="network-layout">
           <SignalGraph
-            stories={brief.stories}
-            edges={brief.edges}
+            stories={analyzedStories}
+            edges={analyzedEdges}
             height={480}
             title="事件关系"
-            caption="节点大小随评分变化。连线是共享标签，不是重复报道的断言。"
+            caption="节点大小随 AI 评分变化。连线是共享标签，不是重复报道的断言。"
           />
           <aside className="panel">
             <div className="panel__head">
               <h2>事件列表</h2>
-              <span>{brief.stories.length} 个</span>
+              <span>{analyzedStories.length} 个</span>
             </div>
             <div className="network-list">
-              {brief.stories.map((story) => (
-                <Link className="network-list__item" key={story.id} href={"/stories/" + encodeURIComponent(story.id)}>
-                  <div className="network-list__row">
-                    <h3 className="network-list__title">
-                      <span lang="zh-CN">{storyTitle(story).zh}</span>
-                      <span className="bilingual-en" lang="en">{storyTitle(story).en}</span>
-                    </h3>
-                    <ScoreBadge score={story.score} />
-                  </div>
-                  <span className="network-list__source">{story.source}</span>
-                </Link>
-              ))}
+              {analyzedStories.map((story) => {
+                const title = storyDisplayTitle(story);
+                return (
+                  <Link className="network-list__item" key={story.id} href={"/stories/" + encodeURIComponent(story.id)}>
+                    <div className="network-list__row">
+                      <h3 className="network-list__title">
+                        <span lang="zh-CN">{title.zh}</span>
+                        {title.en ? <span className="bilingual-en" lang="en">{title.en}</span> : null}
+                      </h3>
+                      <ScoreBadge score={story.score} />
+                    </div>
+                    <span className="network-list__source">{story.source}</span>
+                  </Link>
+                );
+              })}
             </div>
           </aside>
         </div>

@@ -8,21 +8,34 @@
 
 - 采集器只负责取回数据，不负责判断内容价值。
 - 分析器只处理已规范化、已去重的文本，不决定数据源。
-- 前端只消费 API，不持有模型密钥。
-- 图谱的边来自数据库中的明确关系，不从 UI 猜测。
+- 浏览器通过本地 API 操作设置，模型密钥保存在系统凭据库。
+- Python 导出图谱边，当前关系依据是故事的共享标签。
 
-## 1.1 MVP 实施策略
+## 1.1 当前运行架构
 
-首版直接以 Horizon 为后端底座，保留它的抓取器、提取器、Profile、评分、去重和投递模块。新增一个 JSON 导出器，把 Horizon 已选中的内容写给 Next.js 读取。
+Windows 和 macOS 桌面版由 Electron 启动本机 Next.js 服务，浏览器开发模式也使用同一个 Web 工程。Python Horizon 负责采集、去重、评分和摘要。Android 有自己的原生采集和生成链路，构建时使用同一份安装来源配置。
 
-```text
-Horizon CLI（现有项目）
-  → data/export/latest.json
-  → Next.js route handler
-  → 简报 / 列表 / 详情 / 图谱
-```
+| 职责 | 代码入口 |
+| --- | --- |
+| 桌面窗口、本机 Web 进程、系统对话框和登录启动项 | [desktop/main.js](../desktop/main.js) |
+| 设置、运行、投递和导出的 HTTP 接口 | [web/app/api/setup/](../web/app/api/setup/) |
+| Python 子进程启动、UTF-8 JSON 通信及后台运行 | [web/lib/runner.ts](../web/lib/runner.ts) |
+| 本地请求校验和运行器错误响应 | [web/lib/runner-http.ts](../web/lib/runner-http.ts) |
+| 运行目录、抓取状态和日报文件的路径 | [web/lib/pipeline-paths.ts](../web/lib/pipeline-paths.ts) |
+| 持久化设置、系统凭据库、计划任务、PDF 和推送 | [pipeline/scripts/signalweb_runner.py](../pipeline/scripts/signalweb_runner.py) |
+| Horizon 主流程和 JSON 导出 | [orchestrator.py](../pipeline/src/orchestrator.py)、[json_export.py](../pipeline/src/export/json_export.py) |
+| Windows 与 macOS 共用的安装资源清单 | [desktop/scripts/stage-app.cjs](../desktop/scripts/stage-app.cjs) |
+| Android 本地运行和存储 | [Android 实现说明](16-ANDROID-LOCAL-APP.md) |
 
-MVP 不启动 FastAPI、不建 Postgres。下文第 2–10 节描述的是扩展后的生产架构；需要历史检索、多用户或更复杂运行时再启用。详细改造边界见 [10-BUILD-PLAN](10-BUILD-PLAN.md)。
+设置页和系统计划任务通过 Python 运行器触发 Horizon。Web 的简报、详情、图谱和词云在服务端读取 `data/export/latest.json` 和 `wordcloud.json`，设置页通过 API 读取 `data/state/crawl-events.jsonl`。当前运行使用本地文件与系统凭据库。
+
+Electron 直接启动 Node 子进程。开发版运行 Next.js 开发服务器，使用相邻的 `pipeline/` 和该目录下的 `.venv`。安装版运行随包的 Next.js standalone 服务，由 Electron 指定 `SIGNALWEB_PIPELINE_DIR`，Windows 通过 `SIGNALWEB_PYTHON` 指定随包的解释器，macOS 通过 `SIGNALWEB_RUNNER` 指定随包的可执行文件。`SIGNALWEB_DATA_DIR` 只指定 Web 读取日报和词云的目录，来源及运行状态仍位于采集目录。
+
+平台构建脚本从源码生成 Git 忽略的暂存资源和安装包。GitHub Actions 将通过验证的桌面安装包附到同版本 Release。 [发布流程](18-MACOS-CLOUD-BUILD.md#版本发布)
+
+## 后续扩展设计
+
+以下各节保留早期对公网服务的设计。FastAPI、PostgreSQL 及任务队列属于该设计，当前开发和桌面运行不需要这些组件。详细改造边界见 [10-BUILD-PLAN](10-BUILD-PLAN.md)。
 
 ## 2. 系统上下文
 

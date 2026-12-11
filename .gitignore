@@ -45,7 +45,6 @@ web/node_modules/
 web/.next/
 web/.turbo/
 desktop/node_modules/
-desktop/dist/
 web/*.tsbuildinfo
 
 # OS
@@ -57,13 +56,24 @@ Desktop.ini
 
 desktop/staging/
 desktop/.build-cache/
+
+# Distributable binaries live in GitHub Releases.
+desktop/dist/
+android/dist/
+*.exe
+*.msi
+*.dmg
+*.pkg
+*.apk
+*.aab
+*.blockmap
+
 android/.build-cache/
 android/.gradle/
 android/.kotlin/
 android/build/
 android/app/build/
 android/local.properties
-android/dist/
 
 # Generated previews and local captures
 design-previews/

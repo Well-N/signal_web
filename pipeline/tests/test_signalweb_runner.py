@@ -126,6 +126,58 @@ def test_run_lock_rejects_overlapping_runs(tmp_path, monkeypatch):
     assert runner.run_task_active() is False
 
 
+def test_retention_days_defaults_and_validates(tmp_path, monkeypatch):
+    runner, _secrets = load_runner(tmp_path, monkeypatch)
+
+    settings = runner.normalize_settings(base_settings())
+
+    assert settings["retention_days"] == 90
+    assert runner.validate_retention_days("30") == 30
+    for value in ("-1", "abc", "3651"):
+        with pytest.raises(runner.RunnerError, match="保留天数"):
+            runner.validate_retention_days(value)
+
+
+def test_delivery_updates_retention_days(tmp_path, monkeypatch):
+    runner, _secrets = load_runner(tmp_path, monkeypatch)
+    settings = runner.normalize_settings(base_settings())
+
+    updated, _changes = runner.delivery_field_changes(
+        settings, {"retention_days": 180}
+    )
+
+    assert updated["retention_days"] == 180
+
+
+def test_prune_old_reports_uses_configured_days_and_report_date(tmp_path, monkeypatch):
+    runner, _secrets = load_runner(tmp_path, monkeypatch)
+    runner.ROOT = tmp_path
+    exports = tmp_path / "data" / "export"
+    summaries = tmp_path / "data" / "summaries"
+    reports = tmp_path / "reports"
+    for directory in (exports, summaries, reports):
+        directory.mkdir(parents=True)
+    old = [
+        exports / "2026-01-01-zh.json",
+        summaries / "horizon-2026-01-01-zh.md",
+        reports / "signalweb-2026-01-01-grid.pdf",
+    ]
+    recent = [
+        exports / "2026-02-01-zh.json",
+        summaries / "horizon-2026-02-01-zh.md",
+        reports / "signalweb-2026-02-01-grid.pdf",
+    ]
+    for path in old + recent:
+        path.write_text("test", encoding="utf-8")
+    settings = runner.normalize_settings({**base_settings(), "retention_days": 30})
+
+    result = runner.prune_old_reports(settings, {"date": "2026-02-10"}, reports)
+
+    assert result["deleted"] == 3
+    assert all(not path.exists() for path in old)
+    assert all(path.exists() for path in recent)
+
+
 def test_schedule_failure_leaves_settings_file_unchanged(tmp_path, monkeypatch):
     runner, secrets = load_runner(tmp_path, monkeypatch)
     secrets[runner.KEYRING_USER] = "old-key"

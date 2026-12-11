@@ -1,6 +1,6 @@
 # Evaluation goal
 
-Score for a reader who tracks markets, companies and macro policy and wants to know what changed, how material it is, and what follows.
+Score for a reader tracking the U.S. equity market. Prioritize the Federal Reserve, U.S. inflation and employment, fiscal and trade policy, broad indexes and earnings with an identifiable market-wide or sector effect. A large price move in one stock is not by itself an important market-wide event.
 
 # Scoring rubric
 

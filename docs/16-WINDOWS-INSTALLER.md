@@ -2,7 +2,7 @@
 
 ## 用户安装流程
 
-1. 运行 `SignalWeb-Setup-0.1.8-x64.exe`。
+1. 从 [GitHub Releases](https://github.com/Well-N/signal_web/releases) 的 Assets 下载并运行 `SignalWeb-Setup-<版本>-x64.exe`。
 2. 阅读欢迎页，选择仅为自己安装或为所有用户安装。
 3. 通过安装位置页面填写目录或点击浏览选择目录。
 4. 勾选或取消“创建桌面快捷方式”。
@@ -24,16 +24,20 @@
 
 ## 构建
 
-在 Windows x64 上准备开发依赖，然后在 `desktop` 目录运行：
+在 Windows x64 上安装 Node.js 24 和标准 CPython 3.13 后，在仓库根目录执行：
 
-    npm ci
-    npm run dist:win
+```powershell
+npm ci --prefix web
+npm ci --prefix desktop
+py -3.13 -m venv pipeline/.venv
+node desktop/scripts/package-win.cjs
+```
 
-`dist:win` 依次构建网页、整理运行资源、从 Python 官方下载指定版本的嵌入式运行环境并验证校验和、安装 Python 依赖，然后生成 NSIS 安装包。任一步失败即终止构建，不切换运行环境或下载源。
+脚本构建网页、整理运行资源、对照校验和准备 Python 嵌入式环境，然后生成 NSIS 安装包并运行安装资源冒烟测试。
 
 需要已安装 `web` 的依赖，以及 `pipeline/.venv/Scripts/python.exe` 构建环境。终端用户不需要这些工具。
 
-输出目录：`desktop/dist/`。入口脚本：`desktop/scripts/package-win.cjs`。安装向导配置：`desktop/package.json`、`desktop/build/installer.nsh`。
+构建暂存于 `desktop/staging/`，安装包输出到 `desktop/dist/`。两处均由 Git 忽略。安装向导配置见 [desktop/package.json](../desktop/package.json) 和 [installer.nsh](../desktop/build/installer.nsh)。版本标签驱动 [GitHub 发布流程](18-MACOS-CLOUD-BUILD.md#版本发布)。
 
 ## 手动验收
 

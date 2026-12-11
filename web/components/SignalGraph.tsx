@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { storyTitle } from "../lib/story-title";
+import { storyDisplayTitle } from "../lib/story-title";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GraphEdge, Story } from "../lib/types";
 import { ScoreBadge } from "./ScoreBadge";
@@ -46,11 +46,14 @@ export function SignalGraph({
   const storyIds = useMemo(() => new Set(stories.map((story) => story.id)), [stories]);
   const nodes = useMemo(
     () =>
-      stories.map((story) => ({
-        id: story.id,
-        name: `${storyTitle(story).zh} / ${storyTitle(story).en}`,
-        score: story.score ?? 0,
-      })),
+      stories.map((story) => {
+        const title = storyDisplayTitle(story);
+        return {
+          id: story.id,
+          name: title.en ? `${title.zh} / ${title.en}` : title.zh,
+          score: story.score ?? 0,
+        };
+      }),
     [stories],
   );
   const links = useMemo(
@@ -64,6 +67,8 @@ export function SignalGraph({
         })),
     [edges, storyIds],
   );
+
+  const selectedTitle = selected ? storyDisplayTitle(selected) : null;
 
   return (
     <section className="graph-panel" aria-label={title}>
@@ -121,7 +126,10 @@ export function SignalGraph({
               <span>{selected.source}</span>
               <ScoreBadge score={selected.score} />
             </div>
-            <Link href={"/stories/" + encodeURIComponent(selected.id)}><span lang="zh-CN">{storyTitle(selected).zh}</span><span className="bilingual-en" lang="en">{storyTitle(selected).en}</span></Link>
+            <Link href={"/stories/" + encodeURIComponent(selected.id)}>
+              <span lang="zh-CN">{selectedTitle?.zh}</span>
+              {selectedTitle?.en ? <span className="bilingual-en" lang="en">{selectedTitle.en}</span> : null}
+            </Link>
             <button onClick={() => setSelected(null)} type="button">关闭</button>
           </div>
         ) : null}

@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Send the daily signal summary to Feishu or WeCom robot webhooks."""
 
 from __future__ import annotations
@@ -17,6 +18,11 @@ CATEGORY_ORDER = (
     ("solopreneur", "创业"),
     ("cross-border", "跨境电商"),
 )
+
+MARKET_SECTIONS = (("finance-news", "美股"), ("a-share-news", "A股"), ("world-news", "世界大事"))
+FEISHU_SECTIONS = (*MARKET_SECTIONS, ("ai-news", "AI 资讯"), ("solopreneur", "创业"), ("cross-border", "跨境电商"))
+MARKET_PROFILES = frozenset(profile for profile, _ in MARKET_SECTIONS)
+FEISHU_LABELS = dict(FEISHU_SECTIONS)
 
 
 def _title(raw: dict[str, Any]) -> str:
@@ -110,8 +116,44 @@ def _digest_markdown(latest: dict[str, Any], pdf_path: Path) -> str:
     return "\n".join(lines)
 
 
-def _message(latest: dict[str, Any], pdf_path: Path) -> tuple[dict[str, Any], str]:
-    digest = _digest_markdown(latest, pdf_path)
+def _feishu_markdown(latest: dict[str, Any], pdf_path: Path, disabled_profiles: frozenset[str]) -> str:
+    groups: dict[str, list[dict[str, Any]]] = {profile: [] for profile, _ in FEISHU_SECTIONS}
+    groups["other"] = []
+    for story in sorted(latest["stories"], key=lambda item: item["score"] or 0, reverse=True):
+        profile = story.get("profile")
+        if not isinstance(profile, str) or profile not in FEISHU_LABELS:
+            category = story.get("category")
+            profile = category if category in FEISHU_LABELS else "other"
+        if profile not in disabled_profiles:
+            groups[profile].append(story)
+
+    total = sum(len(stories) for stories in groups.values())
+    lines = [f"今日收录 **{total}** 条新闻"]
+    for profile, title in (*FEISHU_SECTIONS, ("other", "其他动态")):
+        stories = groups[profile]
+        if not stories:
+            continue
+        lines.extend(["", f"## {title} · {len(stories)} 条"])
+        for story in stories:
+            lines.append(f"- [{_title(story)}]({story['url']})")
+            if profile in MARKET_PROFILES:
+                artifact = story.get("artifact")
+                if artifact:
+                    for block in artifact["blocks"]:
+                        if block["id"] == "market_view" and block["title"] in {"利好", "利空"}:
+                            lines.append(f"  **{block['title']}** · {block['content']}")
+                            break
+            else:
+                summary = _summary(story, limit=90)
+                if summary:
+                    lines.append(f"  {summary}")
+    lines.extend(["", f"PDF 已归档：{pdf_path.name}"])
+    return "\n".join(lines)
+
+
+def _message(
+    latest: dict[str, Any], pdf_path: Path, disabled_profiles: frozenset[str] = frozenset()
+) -> tuple[dict[str, Any], str]:
     date = str(latest.get("date") or "")
     feishu_card = {
         "msg_type": "interactive",
@@ -122,10 +164,13 @@ def _message(latest: dict[str, Any], pdf_path: Path) -> tuple[dict[str, Any], st
                 "title": {"tag": "plain_text", "content": f"织讯日报 · {date}"},
                 "template": "blue",
             },
-            "body": {"elements": [{"tag": "markdown", "content": digest}]},
+            "body": {"elements": [{
+                "tag": "markdown",
+                "content": _feishu_markdown(latest, pdf_path, disabled_profiles),
+            }]},
         },
     }
-    return feishu_card, digest
+    return feishu_card, _digest_markdown(latest, pdf_path)
 
 
 def _success(channel: str, response: httpx.Response) -> bool:
@@ -152,9 +197,10 @@ def send_daily(
     wecom_url: str | None,
     feishu_enabled: bool,
     wecom_enabled: bool,
+    disabled_profiles: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Send configured channels; one channel failing never discards the other."""
-    feishu_card, wecom_markdown = _message(latest, pdf_path)
+    feishu_card, wecom_markdown = _message(latest, pdf_path, disabled_profiles)
     result: dict[str, Any] = {}
     with httpx.Client(timeout=15.0) as client:
         if feishu_enabled:

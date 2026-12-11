@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Content analysis using AI."""
 
 import asyncio
@@ -11,6 +12,7 @@ from tenacity import retry, retry_if_exception_type, retry_if_not_exception_type
 logger = logging.getLogger(__name__)
 
 from .client import AIClient
+from .analysis_cache import AnalysisCache, AnalysisCacheError
 from .classifier import ContentClassifier
 from .prompting.analysis import analysis_system_prompt, analysis_user_prompt
 from .utils import gather_ai_tasks, parse_json_response
@@ -31,6 +33,8 @@ class ContentAnalyzer:
         *,
         concurrency: int = 1,
         throttle_sec: float = 0.0,
+        cache: AnalysisCache | None = None,
+        disabled_profiles: frozenset[str] = frozenset(),
     ):
         self.client = ai_client
         self.profiles = profiles
@@ -38,6 +42,9 @@ class ContentAnalyzer:
         self.console = console or Console(stderr=True)
         self.concurrency = max(concurrency, 1)
         self.throttle_sec = max(throttle_sec, 0.0)
+        self.cache = cache
+        self.cache_hits = 0
+        self.disabled_profiles = disabled_profiles
 
     @staticmethod
     def _parse_json_response(response: str) -> Optional[dict]:
@@ -52,9 +59,10 @@ class ContentAnalyzer:
 
         async def _process(item: ContentItem, index: int, progress_task) -> ContentItem:
             async with semaphore:
+                skipped_scoring = False
                 try:
-                    await self._analyze_item(item)
-                except AIProviderUnavailableError:
+                    skipped_scoring = await self._analyze_item(item)
+                except (AIProviderUnavailableError, AnalysisCacheError):
                     raise
                 except Exception as e:
                     logger.error("Error analyzing item %s: %s", item.id, e)
@@ -64,7 +72,7 @@ class ContentAnalyzer:
                             reason="Analysis failed",
                             summary=item.title,
                         )
-                if self.throttle_sec > 0 and index < len(items) - 1:
+                if not skipped_scoring and self.throttle_sec > 0 and index < len(items) - 1:
                     await asyncio.sleep(self.throttle_sec)
             progress.advance(progress_task)
             return item
@@ -83,22 +91,33 @@ class ContentAnalyzer:
             ]
             analyzed_items = await gather_ai_tasks(coros)
 
-        return analyzed_items
+        return [
+            item for item in analyzed_items
+            if item.processing is None or item.processing.classification.profile not in self.disabled_profiles
+        ]
 
     @retry(
-        retry=retry_if_exception_type(Exception) & retry_if_not_exception_type(AIProviderUnavailableError),
+        retry=retry_if_exception_type(Exception) & retry_if_not_exception_type(
+            (AIProviderUnavailableError, AnalysisCacheError)
+        ),
         stop=stop_after_attempt(3),
         wait=wait_exponential(min=2, max=10)
     )
-    async def _analyze_item(self, item: ContentItem) -> None:
+    async def _analyze_item(self, item: ContentItem) -> bool:
         """Analyze a single content item.
 
         Args:
             item: Content item to analyze (modified in-place)
+
+        Returns:
+            Whether scoring was skipped for a disabled profile or a matching stored score.
         """
         profile = await self.classifier.resolve(item)
         if item.processing:
             item.processing.artifacts.clear()
+        if profile.id in self.disabled_profiles:
+            item.processing.analysis = None
+            return True
 
         content_parts = split_content(item.content)
         selected_content = select_content(
@@ -144,17 +163,26 @@ class ContentAnalyzer:
 
         # Generate user prompt
         user_prompt = analysis_user_prompt(item, content_section, discussion_section)
+        system_prompt = analysis_system_prompt(profile)
+        cache_key = None
+        if self.cache is not None and item.processing.classification.method == "source_override":
+            cache_key = self.cache.key(system_prompt, user_prompt)
+            cached = self.cache.read(cache_key)
+            if cached is not None:
+                item.processing.analysis = cached
+                self.cache_hits += 1
+                return True
 
         # Get AI completion
         response = await self.client.complete(
-            system=analysis_system_prompt(profile),
+            system=system_prompt,
             user=user_prompt,
         )
 
         result, failure = self._validate_analysis_response(response)
         if result is None:
             repair_response = await self.client.complete(
-                system=analysis_system_prompt(profile),
+                system=system_prompt,
                 user=(
                     user_prompt
                     + "\n\nYour previous response did not satisfy the output contract "
@@ -176,10 +204,13 @@ class ContentAnalyzer:
                     reason="Analysis response parse failed",
                     summary=item.title,
                 )
-            return
+            return False
 
         if item.processing:
             item.processing.analysis = result
+        if self.cache is not None and cache_key is not None:
+            self.cache.write(cache_key, result)
+        return False
 
     @classmethod
     def _validate_analysis_response(

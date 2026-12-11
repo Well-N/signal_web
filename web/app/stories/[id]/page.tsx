@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { AppHeader } from "../../../components/AppHeader";
 import { EmptyBrief } from "../../../components/EmptyBrief";
 import { ScoreBadge } from "../../../components/ScoreBadge";
-import { loadBrief } from "../../../lib/data";
+import { loadBrief, storyById } from "../../../lib/data";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +19,21 @@ function formatDate(value: string) {
   }).format(date);
 }
 
-function Bilingual({ pair }: { pair?: { zh: string; en: string } }) {
-  if (!pair?.zh || !pair?.en) throw new Error("新闻双语内容不完整 / Incomplete bilingual story content");
-  return <><span lang="zh-CN">{pair.zh}</span><span className="bilingual-en" lang="en">{pair.en}</span></>;
+function Bilingual({
+  pair,
+  fallback,
+}: {
+  pair?: { zh: string; en: string };
+  fallback?: string | null;
+}) {
+  const zh = pair?.zh?.trim() || fallback?.trim();
+  if (!zh) return null;
+  return (
+    <>
+      <span lang="zh-CN">{zh}</span>
+      {pair?.en?.trim() ? <span className="bilingual-en" lang="en">{pair.en}</span> : null}
+    </>
+  );
 }
 
 export default async function StoryPage({ params }: { params: Promise<{ id: string }> }) {
@@ -36,13 +48,17 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
     );
   }
   const brief = result.brief;
-  const story = brief.stories.find((entry) => entry.id === decodeURIComponent(id));
+  const story = storyById(brief, decodeURIComponent(id));
   if (!story) notFound();
 
-  const relatedIds = brief.edges
+  const allStories = [...brief.stories, ...(brief.analyzed_stories ?? [])].filter(
+    (entry, index, entries) => entries.findIndex((candidate) => candidate.id === entry.id) === index,
+  );
+  const relationEdges = brief.analyzed_edges ?? brief.edges;
+  const relatedIds = relationEdges
     .filter((edge) => edge.source === story.id || edge.target === story.id)
     .map((edge) => (edge.source === story.id ? edge.target : edge.source));
-  const related = brief.stories.filter((entry) => relatedIds.includes(entry.id)).slice(0, 4);
+  const related = allStories.filter((entry) => relatedIds.includes(entry.id)).slice(0, 4);
 
   return (
     <div className="app-shell app-shell--warm">
@@ -63,7 +79,7 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
 
         <article className="article">
           <h1 className="article-title" style={{ marginTop: "var(--space-xl)" }}>
-            <Bilingual pair={story.bilingual?.title} />
+            <Bilingual pair={story.bilingual?.title} fallback={story.title} />
           </h1>
           <div className="article-meta">
             <span>{story.source}</span>
@@ -73,7 +89,9 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
           {(story.tags || []).length ? (
             <div className="tag-list">
               {(story.tags || []).map((tag, index) => (
-                <span className="tag" key={tag}><Bilingual pair={story.bilingual?.[`tag.${index}`]} /></span>
+                <span className="tag" key={tag}>
+                  <Bilingual pair={story.bilingual?.[`tag.${index}`]} fallback={tag} />
+                </span>
               ))}
             </div>
           ) : null}
@@ -83,8 +101,12 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
               {story.artifact?.blocks?.length ? (
                 story.artifact.blocks.map((block) => (
                   <section key={block.id}>
-                    <h2><Bilingual pair={story.bilingual?.[`${block.id}.title`]} /></h2>
-                    <p className="prose"><Bilingual pair={story.bilingual?.[`${block.id}.content`]} /></p>
+                    <h2>
+                      <Bilingual pair={story.bilingual?.[`${block.id}.title`]} fallback={block.title} />
+                    </h2>
+                    <p className="prose">
+                      <Bilingual pair={story.bilingual?.[`${block.id}.content`]} fallback={block.content} />
+                    </p>
                   </section>
                 ))
               ) : (
@@ -96,13 +118,17 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
               {story.one_liner ? (
                 <section>
                   <h2>编辑说明 / Editor’s note</h2>
-                  <p className="prose"><Bilingual pair={story.bilingual?.one_liner} /></p>
+                  <p className="prose">
+                    <Bilingual pair={story.bilingual?.one_liner} fallback={story.one_liner} />
+                  </p>
                 </section>
               ) : null}
               {story.reason ? (
                 <details className="details">
                   <summary>查看评分理由 / View score rationale</summary>
-                  <p className="prose"><Bilingual pair={story.bilingual?.reason} /></p>
+                  <p className="prose">
+                    <Bilingual pair={story.bilingual?.reason} fallback={story.reason} />
+                  </p>
                 </details>
               ) : null}
             </div>
@@ -116,7 +142,11 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
               <section className="meta-block">
                 <h2>来源与分类 / Source & category</h2>
                 <p>{story.source}</p>
-                <p>{story.category ? <Bilingual pair={story.bilingual?.category} /> : "分类 / Profile: " + (story.profile || "未分类 / Uncategorized")}</p>
+                <p>
+                  {story.category
+                    ? <Bilingual pair={story.bilingual?.category} fallback={story.category} />
+                    : "分类 / Profile: " + (story.profile || "未分类 / Uncategorized")}
+                </p>
               </section>
               <section className="meta-block">
                 <h2>抓取时间 / Fetched at</h2>
@@ -135,7 +165,7 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
             <div className="related-list">
               {related.map((entry) => (
                 <Link key={entry.id} href={"/stories/" + encodeURIComponent(entry.id)}>
-                  <Bilingual pair={entry.bilingual?.title} />
+                  <Bilingual pair={entry.bilingual?.title} fallback={entry.title} />
                 </Link>
               ))}
             </div>
