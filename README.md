@@ -6,7 +6,9 @@
 
 **[下载桌面版](https://github.com/Well-N/signal_web/releases/latest)** · [查看全部版本](https://github.com/Well-N/signal_web/releases) · [反馈问题](https://github.com/Well-N/signal_web/issues)
 
-![织讯简报首页，使用示例数据展示蓝白界面和今日重点新闻](docs/images/homepage.webp)
+![织讯简报首页，展示当天的重点新闻](docs/images/homepage.webp)
+
+以下三张截图均取自 2026 年 12 月 11 日的同一次真实抓取。
 
 ## 在织讯里可以做什么
 
@@ -19,6 +21,14 @@
 | **设置** | 管理 RSS、搜索关键词和板块开关，配置每日运行、飞书或企业微信推送、PDF 导出和历史保留天数。 |
 
 模型密钥保存在系统凭据库，配置和历史日报保存在本机。AI 分析使用你配置的模型服务。市场方向标签是 AI 对新闻可能影响的判断。
+
+### 信息网络
+
+![信息网络，展示 133 个已分析事件及其共享标签关系](docs/images/network.webp)
+
+### 词云
+
+![词云，展示当天新闻提取的 3169 个词](docs/images/wordcloud.webp)
 
 ## 三步生成第一份日报
 
