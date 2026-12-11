@@ -151,7 +151,7 @@ class AIProvider(str, Enum):
 
 
 # Provider-specific defaults used by setup and provider-chain expansion.
-# Verified against official API catalogs on 2026-10-29; see docs/17-MODEL-DEFAULTS.md.
+# Verified against official API catalogs on 2026-10-29; see docs/archive/17-MODEL-DEFAULTS.md.
 AI_PROVIDER_DEFAULTS = {
     AIProvider.ANTHROPIC: {
         "model": "claude-sonnet-5-5",

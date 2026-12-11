@@ -17,14 +17,14 @@ Windows 和 macOS 桌面版由 Electron 启动本机 Next.js 服务，浏览器�
 
 | 职责 | 代码入口 |
 | --- | --- |
-| 桌面窗口、本机 Web 进程、系统对话框和登录启动项 | [desktop/main.js](../desktop/main.js) |
-| 设置、运行、投递和导出的 HTTP 接口 | [web/app/api/setup/](../web/app/api/setup/) |
-| Python 子进程启动、UTF-8 JSON 通信及后台运行 | [web/lib/runner.ts](../web/lib/runner.ts) |
-| 本地请求校验和运行器错误响应 | [web/lib/runner-http.ts](../web/lib/runner-http.ts) |
-| 运行目录、抓取状态和日报文件的路径 | [web/lib/pipeline-paths.ts](../web/lib/pipeline-paths.ts) |
-| 持久化设置、系统凭据库、计划任务、PDF 和推送 | [pipeline/scripts/signalweb_runner.py](../pipeline/scripts/signalweb_runner.py) |
-| Horizon 主流程和 JSON 导出 | [orchestrator.py](../pipeline/src/orchestrator.py)、[json_export.py](../pipeline/src/export/json_export.py) |
-| Windows 与 macOS 共用的安装资源清单 | [desktop/scripts/stage-app.cjs](../desktop/scripts/stage-app.cjs) |
+| 桌面窗口、本机 Web 进程、系统对话框和登录启动项 | [desktop/main.js](../../desktop/main.js) |
+| 设置、运行、投递和导出的 HTTP 接口 | [web/app/api/setup/](../../web/app/api/setup/) |
+| Python 子进程启动、UTF-8 JSON 通信及后台运行 | [web/lib/runner.ts](../../web/lib/runner.ts) |
+| 本地请求校验和运行器错误响应 | [web/lib/runner-http.ts](../../web/lib/runner-http.ts) |
+| 运行目录、抓取状态和日报文件的路径 | [web/lib/pipeline-paths.ts](../../web/lib/pipeline-paths.ts) |
+| 持久化设置、系统凭据库、计划任务、PDF 和推送 | [pipeline/scripts/signalweb_runner.py](../../pipeline/scripts/signalweb_runner.py) |
+| Horizon 主流程和 JSON 导出 | [orchestrator.py](../../pipeline/src/orchestrator.py)、[json_export.py](../../pipeline/src/export/json_export.py) |
+| Windows 与 macOS 共用的安装资源清单 | [desktop/scripts/stage-app.cjs](../../desktop/scripts/stage-app.cjs) |
 | Android 本地运行和存储 | [Android 实现说明](16-ANDROID-LOCAL-APP.md) |
 
 设置页和系统计划任务通过 Python 运行器触发 Horizon。Web 的简报、详情、图谱和词云在服务端读取 `data/export/latest.json` 和 `wordcloud.json`，设置页通过 API 读取 `data/state/crawl-events.jsonl`。当前运行使用本地文件与系统凭据库。

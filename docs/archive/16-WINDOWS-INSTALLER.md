@@ -37,7 +37,7 @@ node desktop/scripts/package-win.cjs
 
 需要已安装 `web` 的依赖，以及 `pipeline/.venv/Scripts/python.exe` 构建环境。终端用户不需要这些工具。
 
-构建暂存于 `desktop/staging/`，安装包输出到 `desktop/dist/`。两处均由 Git 忽略。安装向导配置见 [desktop/package.json](../desktop/package.json) 和 [installer.nsh](../desktop/build/installer.nsh)。版本标签驱动 [GitHub 发布流程](18-MACOS-CLOUD-BUILD.md#版本发布)。
+构建暂存于 `desktop/staging/`，安装包输出到 `desktop/dist/`。两处均由 Git 忽略。安装向导配置见 [desktop/package.json](../../desktop/package.json) 和 [installer.nsh](../../desktop/build/installer.nsh)。版本标签驱动 [GitHub 发布流程](18-MACOS-CLOUD-BUILD.md#版本发布)。
 
 ## 手动验收
 

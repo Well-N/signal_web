@@ -24,7 +24,7 @@
 
 1. 在 [GitHub Releases](https://github.com/Well-N/signal_web/releases) 的 **Assets** 中选择系统对应的安装包。
    - **Windows x64** 选择 `SignalWeb-Setup-<版本>-x64.exe`，运行安装向导。
-   - **macOS** 选择 `SignalWeb-<版本>-mac-arm64.dmg`（Apple 芯片）或 `SignalWeb-<版本>-mac-x64.dmg`（Intel）。Mac 包采用临时签名，安装说明见 [macOS 构建与安装](docs/18-MACOS-CLOUD-BUILD.md)。
+   - **macOS** 选择 `SignalWeb-<版本>-mac-arm64.dmg`（Apple 芯片）或 `SignalWeb-<版本>-mac-x64.dmg`（Intel）。Mac 包采用临时签名。 [桌面安装说明](docs/desktop-release.md#安装)
 2. 打开「设置」，填写模型接口、模型名和自己的 API Key，测试连接并保存。
 3. 在「抓取来源」打开关注的板块，然后点「立即运行一次」。日报生成后，从「简报」开始阅读。
 
@@ -36,9 +36,9 @@
 | --- | --- |
 | 美股 | Google News 美股搜索、Yahoo Finance 标普 500、美联储货币政策、SEC 新闻稿 |
 | A 股 | Google News A 股搜索、中新网财经、国家统计局最新发布 |
-| 世界大事 | Google News 世界大事搜索 |
+| 世界大事 | Google News 世界大事搜索、BBC World、Al Jazeera |
 
-搜索源和 RSS 订阅都可在「设置 → 抓取来源」查看。启用状态和搜索词以本机保存的配置为准。 [预置来源配置](pipeline/data/config.desktop.json)
+搜索源和 RSS 订阅都可在「设置 → 抓取来源」查看。启用状态和搜索词以本机保存的配置为准。 [预置来源配置](pipeline/data/config.desktop.json) · [新闻源与 AI 分析](docs/sources-and-ai.md)
 
 ## 从源码运行
 
@@ -59,9 +59,9 @@ Electron 会启动本机 Web 服务。只开发网页时运行 `npm run dev --pr
 | [`web/`](web/) | Next.js 界面、本地 API、Python 运行器调用 |
 | [`pipeline/`](pipeline/) | 新闻采集、去重、AI 分析、导出和投递 |
 | [`android/`](android/) | 独立 Android 测试端 |
-| [`docs/`](docs/) | 架构、数据接口和构建说明 |
+| [`docs/`](docs/README.md) | 当前架构、新闻源、构建与发布说明 |
 
-[技术架构](docs/03-ARCHITECTURE.md#11-当前运行架构) · [Windows 安装包构建](docs/16-WINDOWS-INSTALLER.md) · [发布流程](docs/18-MACOS-CLOUD-BUILD.md)
+[当前架构](docs/architecture.md) · [桌面构建与发布](docs/desktop-release.md) · [Android 构建](docs/android-build.md)
 
 ## 开源致谢
 

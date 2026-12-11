@@ -6,7 +6,7 @@
 2. 为该提交推送同版本标签。例如桌面版本为 `0.1.20` 时，使用 `v0.1.20`。
 3. GitHub Actions 校验标签，构建并验证 Windows x64、Apple Silicon 和 Intel Mac。通过后将安装文件附到该版本的 GitHub Release。
 
-普通源码提交继续跑验证和试构建。用户从 Releases 下载安装文件，Git 源码快照独立由标签生成。 [工作流](../.github/workflows/build-macos.yml)
+普通源码提交继续跑验证和试构建。用户从 Releases 下载安装文件，Git 源码快照独立由标签生成。 [工作流](../../.github/workflows/build-macos.yml)
 
 ## 安装到 Mac
 

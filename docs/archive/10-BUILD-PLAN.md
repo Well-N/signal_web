@@ -54,7 +54,7 @@ ai-news-radar/
 
 `pipeline/` 直接保留 Horizon 的许可证和上游 README；`profiles/ai-news/` 是新文件；`web/` 是新前端。
 
-许可证与改编说明记录在 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+许可证与改编说明记录在 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)。
 
 ## 4. 分阶段构建
 
