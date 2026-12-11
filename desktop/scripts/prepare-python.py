@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Build the Windows x64 runtime; run with pipeline/.venv/Scripts/python.exe.
 
 Only the official embedded distribution and locked core dependencies are shipped.
@@ -205,6 +206,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     try:
         main()
     except (OSError, RuntimeError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
