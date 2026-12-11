@@ -1,3 +1,5 @@
+import { getLocale } from "@/lib/locale-server";
+import type { ReportLanguage } from "@/lib/locale";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppHeader } from "../../../components/AppHeader";
@@ -7,10 +9,10 @@ import { loadBrief, storyById } from "../../../lib/data";
 
 export const dynamic = "force-dynamic";
 
-function formatDate(value: string) {
+function formatDate(value: string, language: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat(language === "en" ? "en-US" : "zh-CN", {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -20,30 +22,33 @@ function formatDate(value: string) {
 }
 
 function Bilingual({
+  mode,
   pair,
-  fallback,
+  original,
 }: {
   pair?: { zh: string; en: string };
-  fallback?: string | null;
+  mode: ReportLanguage;
+  original?: string | null;
 }) {
-  const zh = pair?.zh?.trim() || fallback?.trim();
-  if (!zh) return null;
+  if (!pair) return original ? <span>{original}</span> : null;
+  if (mode === "en") return <span lang="en">{pair.en}</span>;
   return (
     <>
-      <span lang="zh-CN">{zh}</span>
-      {pair?.en?.trim() ? <span className="bilingual-en" lang="en">{pair.en}</span> : null}
+      <span lang="zh-CN">{pair.zh}</span>
+      {mode === "bilingual" && pair.en ? <span className="bilingual-en" lang="en">{pair.en}</span> : null}
     </>
   );
 }
 
 export default async function StoryPage({ params }: { params: Promise<{ id: string }> }) {
+  const { t, language, reportLanguage } = await getLocale();
   const { id } = await params;
   const result = await loadBrief();
   if (!result.brief) {
     return (
       <div className="app-shell app-shell--warm">
-        <AppHeader active="简报" themeSwitch bilingual />
-        <EmptyBrief message={result.error || "没有可显示的数据。"} sourcePath={result.sourcePath} />
+        <AppHeader active="简报" themeSwitch />
+        <EmptyBrief message={result.error || t("没有可显示的数据。", "No data to display.")} sourcePath={result.sourcePath} />
       </div>
     );
   }
@@ -64,33 +69,32 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
     <div className="app-shell app-shell--warm">
       <AppHeader
         date={brief.date}
-        status={brief.is_sample ? "示例数据 / Sample data" : "真实抓取 / Live data"}
+        status={brief.is_sample ? t("示例数据", "Sample data") : t("真实抓取", "Live data")}
         active="简报"
         themeSwitch
-        bilingual
       />
       <main className="page">
-        <Link href="/" className="text-link">返回今日简报 / Back to today’s brief</Link>
+        <Link href="/" className="text-link">{t("返回今日简报", "Back to today’s brief")}</Link>
         {brief.is_sample ? (
           <div className="sample-banner" style={{ marginTop: "var(--space-lg)" }}>
-            当前为界面开发用示例数据。 / Sample data for interface development.
+            {t("当前为界面开发用示例数据。", "Sample data for interface development.")}
           </div>
         ) : null}
 
         <article className="article">
           <h1 className="article-title" style={{ marginTop: "var(--space-xl)" }}>
-            <Bilingual pair={story.bilingual?.title} fallback={story.title} />
+            <Bilingual mode={reportLanguage} pair={story.bilingual?.title} original={story.title} />
           </h1>
           <div className="article-meta">
             <span>{story.source}</span>
-            <time dateTime={story.published_at}>{formatDate(story.published_at)}</time>
-            <ScoreBadge score={story.score} bilingual />
+            <time dateTime={story.published_at}>{formatDate(story.published_at, language)}</time>
+            <ScoreBadge score={story.score} />
           </div>
           {(story.tags || []).length ? (
             <div className="tag-list">
               {(story.tags || []).map((tag, index) => (
                 <span className="tag" key={tag}>
-                  <Bilingual pair={story.bilingual?.[`tag.${index}`]} fallback={tag} />
+                  <Bilingual mode={reportLanguage} pair={story.bilingual?.[`tag.${index}`]} original={tag} />
                 </span>
               ))}
             </div>
@@ -102,32 +106,32 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
                 story.artifact.blocks.map((block) => (
                   <section key={block.id}>
                     <h2>
-                      <Bilingual pair={story.bilingual?.[`${block.id}.title`]} fallback={block.title} />
+                      <Bilingual mode={reportLanguage} pair={story.bilingual?.[`${block.id}.title`]} original={block.title} />
                     </h2>
                     <p className="prose">
-                      <Bilingual pair={story.bilingual?.[`${block.id}.content`]} fallback={block.content} />
+                      <Bilingual mode={reportLanguage} pair={story.bilingual?.[`${block.id}.content`]} original={block.content} />
                     </p>
                   </section>
                 ))
               ) : (
                 <section>
-                  <h2>摘要 / Summary</h2>
-                  <p className="prose">AI 摘要尚未生成，请阅读原文。 / The AI summary has not been generated. Please read the original article.</p>
+                  <h2>{t("摘要", "Summary")}</h2>
+                  <p className="prose">{t("AI 摘要尚未生成，请阅读原文。", "No AI summary yet. Read the original article.")}</p>
                 </section>
               )}
               {story.one_liner ? (
                 <section>
-                  <h2>编辑说明 / Editor’s note</h2>
+                  <h2>{t("编辑说明", "Editor’s note")}</h2>
                   <p className="prose">
-                    <Bilingual pair={story.bilingual?.one_liner} fallback={story.one_liner} />
+                    <Bilingual mode={reportLanguage} pair={story.bilingual?.one_liner} original={story.one_liner} />
                   </p>
                 </section>
               ) : null}
               {story.reason ? (
                 <details className="details">
-                  <summary>查看评分理由 / View score rationale</summary>
+                  <summary>{t("查看评分理由", "View score rationale")}</summary>
                   <p className="prose">
-                    <Bilingual pair={story.bilingual?.reason} fallback={story.reason} />
+                    <Bilingual mode={reportLanguage} pair={story.bilingual?.reason} original={story.reason} />
                   </p>
                 </details>
               ) : null}
@@ -135,22 +139,22 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
 
             <aside className="article-side">
               <section className="meta-block">
-                <h2>原文 / Original article</h2>
-                <a href={story.url} target="_blank" rel="noreferrer">阅读原文 / Read original</a>
+                <h2>{t("原文", "Original article")}</h2>
+                <a href={story.url} target="_blank" rel="noreferrer">{t("阅读原文", "Read original")}</a>
                 <p>{story.url}</p>
               </section>
               <section className="meta-block">
-                <h2>来源与分类 / Source & category</h2>
+                <h2>{t("来源与分类", "Source and category")}</h2>
                 <p>{story.source}</p>
                 <p>
                   {story.category
-                    ? <Bilingual pair={story.bilingual?.category} fallback={story.category} />
-                    : "分类 / Profile: " + (story.profile || "未分类 / Uncategorized")}
+                    ? <Bilingual mode={reportLanguage} pair={story.bilingual?.category} original={story.category} />
+                    : t("分类", "Profile: ") + (story.profile || t("未分类", "Uncategorized"))}
                 </p>
               </section>
               <section className="meta-block">
-                <h2>抓取时间 / Fetched at</h2>
-                <p>{formatDate(story.fetched_at)}</p>
+                <h2>{t("抓取时间", "Fetched at")}</h2>
+                <p>{formatDate(story.fetched_at, language)}</p>
               </section>
             </aside>
           </div>
@@ -159,13 +163,13 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
         {related.length ? (
           <section className="section">
             <div className="section-head">
-              <h2>相关事件 / Related stories</h2>
-              <span>{related.length} 条 / stories</span>
+              <h2>{t("相关事件", "Related stories")}</h2>
+              <span>{related.length}{" "}{t("条", "stories")}</span>
             </div>
             <div className="related-list">
               {related.map((entry) => (
                 <Link key={entry.id} href={"/stories/" + encodeURIComponent(entry.id)}>
-                  <Bilingual pair={entry.bilingual?.title} fallback={entry.title} />
+                  <Bilingual mode={reportLanguage} pair={entry.bilingual?.title} original={entry.title} />
                 </Link>
               ))}
             </div>

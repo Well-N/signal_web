@@ -10,6 +10,8 @@ from typing import Any
 
 import httpx
 
+from ..report.language import label, profile_label, report_languages, story_text
+
 
 CATEGORY_ORDER = (
     ("ai-news", "AI 资讯"),
@@ -152,25 +154,72 @@ def _feishu_markdown(latest: dict[str, Any], pdf_path: Path, disabled_profiles: 
 
 
 def _message(
-    latest: dict[str, Any], pdf_path: Path, disabled_profiles: frozenset[str] = frozenset()
+    latest: dict[str, Any], pdf_path: Path, disabled_profiles: frozenset[str] = frozenset(),
+    language: str = "zh",
 ) -> tuple[dict[str, Any], str]:
     date = str(latest.get("date") or "")
+    heading = label(language, "织讯日报", "SignalWeb Daily Brief") + f" · {date}"
+    if language == "zh":
+        feishu_markdown = _feishu_markdown(latest, pdf_path, disabled_profiles)
+        wecom_markdown = _digest_markdown(latest, pdf_path)
+    else:
+        feishu_markdown = _localized_digest(latest, pdf_path, language, disabled_profiles)
+        wecom_markdown = f"# {heading}\n\n{feishu_markdown}"
     feishu_card = {
         "msg_type": "interactive",
         "card": {
             "schema": "2.0",
             "config": {"wide_screen_mode": True},
             "header": {
-                "title": {"tag": "plain_text", "content": f"织讯日报 · {date}"},
+                "title": {"tag": "plain_text", "content": heading},
                 "template": "blue",
             },
             "body": {"elements": [{
                 "tag": "markdown",
-                "content": _feishu_markdown(latest, pdf_path, disabled_profiles),
+                "content": feishu_markdown,
             }]},
         },
     }
-    return feishu_card, _digest_markdown(latest, pdf_path)
+    return feishu_card, wecom_markdown
+
+
+def _localized_digest(
+    latest: dict[str, Any], pdf_path: Path, mode: str, disabled_profiles: frozenset[str],
+) -> str:
+    languages = report_languages(mode)
+    groups = {profile: [] for profile, _ in FEISHU_SECTIONS}
+    groups["other"] = []
+    for story in sorted(latest["stories"], key=lambda item: item["score"] or 0, reverse=True):
+        profile = story.get("profile")
+        if not isinstance(profile, str) or profile not in groups:
+            profile = story.get("category")
+        if not isinstance(profile, str) or profile not in groups:
+            profile = "other"
+        if profile not in disabled_profiles:
+            groups[profile].append(story)
+    count = sum(map(len, groups.values()))
+    lines = [label(mode, f"今日收录 **{count}** 条新闻", f"**{count}** stories in this issue")]
+    for profile, stories in groups.items():
+        if not stories:
+            continue
+        lines.extend(["", f"## {profile_label(mode, profile, profile)} · {len(stories)}"])
+        for story in stories:
+            titles = [story_text(story, "title", language) for language in languages]
+            lines.append(f"- [{' / '.join(titles)}]({story['url']})")
+            fields = story.get("bilingual", {})
+            if profile in MARKET_PROFILES:
+                direction = fields.get("market_view.title", {}).get("zh")
+                if direction in {"利好", "利空"}:
+                    translated = "Positive" if direction == "利好" else "Negative"
+                    lines.extend(
+                        f"  **{direction if language == 'zh' else translated}** · {story_text(story, 'market_view.content', language)}"
+                        for language in languages
+                    )
+            else:
+                field = "summary.content" if "summary.content" in fields else "one_liner"
+                lines.extend(f"  {story_text(story, field, language)}" for language in languages)
+    lines.extend(["", label(mode, "PDF 已归档", "PDF archived") + f": {pdf_path.name}"])
+    return "\n".join(lines)
 
 
 def _success(channel: str, response: httpx.Response) -> bool:
@@ -198,9 +247,12 @@ def send_daily(
     feishu_enabled: bool,
     wecom_enabled: bool,
     disabled_profiles: frozenset[str] = frozenset(),
+    language: str = "zh",
 ) -> dict[str, Any]:
     """Send configured channels; one channel failing never discards the other."""
-    feishu_card, wecom_markdown = _message(latest, pdf_path, disabled_profiles)
+    if not feishu_enabled and not wecom_enabled:
+        return {}
+    feishu_card, wecom_markdown = _message(latest, pdf_path, disabled_profiles, language)
     result: dict[str, Any] = {}
     with httpx.Client(timeout=15.0) as client:
         if feishu_enabled:

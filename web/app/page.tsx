@@ -1,5 +1,7 @@
+import { getLocale } from "@/lib/locale-server";
+import { profileLabel, type UiLanguage } from "@/lib/locale";
 import Link from "next/link";
-import { storyTitle } from "../lib/story-title";
+import { storySummary, storyTitle } from "../lib/story-title";
 import { AppHeader } from "../components/AppHeader";
 import { HeroArt } from "../components/HeroArt";
 import { EmptyBrief } from "../components/EmptyBrief";
@@ -20,10 +22,10 @@ function sectionStories(section: Section, lookup: Map<string, Story>) {
     .filter((story): story is Story => Boolean(story));
 }
 
-function formatDate(value: string) {
+function formatDate(value: string, language: UiLanguage) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat(language === "en" ? "en-US" : "zh-CN", {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -32,38 +34,30 @@ function formatDate(value: string) {
   }).format(date);
 }
 
-function shortTime(value: string) {
+function shortTime(value: string, language: UiLanguage) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat(language === "en" ? "en-US" : "zh-CN", {
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);
 }
 
-function sourceStatus(status?: string) {
-  if (status === "success") return "正常";
-  if (status === "partial_failure") return "部分失败";
-  if (status === "failure") return "失败";
-  return status || "未报告";
-}
-
-function summaryOf(story: Story, limit = 140) {
-  const block =
-    story.artifact?.blocks?.find((entry) => entry.id === "summary") ??
-    story.artifact?.blocks?.[0];
-  const text = block?.content?.trim();
-  if (!text) return story.one_liner || "尚未生成摘要。";
-  return text.length > limit ? text.slice(0, limit).trimEnd() + "…" : text;
+function sourceStatus(t: (zh: string, en: string) => string, status?: string) {
+  if (status === "success") return t("正常", "Healthy");
+  if (status === "partial_failure") return t("部分失败", "Partially failed");
+  if (status === "failure") return t("失败", "Failed");
+  return status || t("未报告", "Not reported");
 }
 
 export default async function Home() {
+  const { t, language, reportLanguage } = await getLocale();
   const result = await loadBrief();
   if (!result.brief) {
     return (
       <div className="app-shell surface-cobalt">
         <AppHeader />
-        <EmptyBrief message={result.error || "没有可显示的数据。"} sourcePath={result.sourcePath} />
+        <EmptyBrief message={result.error || t("没有可显示的数据。", "No data to display.")} sourcePath={result.sourcePath} />
       </div>
     );
   }
@@ -84,39 +78,39 @@ export default async function Home() {
   const sources = brief.fetch_report?.sources ?? [];
   const healthy = sources.filter((source) => source.status === "success").length;
   const sourceTotal = sources.length || brief.stats.source_count;
-  const topDate = brief.date || formatDate(brief.generated_at);
+  const topDate = brief.date || formatDate(brief.generated_at, language);
 
   return (
     <div className="app-shell surface-cobalt">
       <AppHeader
         date={brief.date}
-        status={brief.is_sample ? "示例数据" : "真实抓取"}
+        status={brief.is_sample ? t("示例数据", "Sample data") : t("真实抓取", "Live data")}
         active="简报"
       />
       <main>
         {brief.is_sample ? (
-          <p className="field-note">当前为界面开发用示例数据。运行 Horizon 后，页面会读取真实 JSON。</p>
+          <p className="field-note">{t("当前为界面开发用示例数据。运行 Horizon 后，页面会读取真实 JSON。", "This is sample data. Run the pipeline to generate a live brief.")}</p>
         ) : null}
 
         <section className="hero">
           <div className="hero__copy">
-            <h1 className="hero__headline">{brief.headline}</h1>
+            <h1 className="hero__headline">{brief.is_sample && language === "zh" ? brief.headline : t("AI 信号日报", "Daily AI brief") + " · " + topDate}</h1>
             <p className="hero__lede">
-              {brief.stats.story_count} 个事件，来自 {brief.stats.source_count} 个来源。最后生成于 {formatDate(brief.generated_at)}。
+              {brief.stats.story_count}{" "}{t("个事件，来自", "stories from")}{" "}{brief.stats.source_count}{" "}{t("个来源。最后生成于", "sources. Generated at")}{" "}{formatDate(brief.generated_at, language)}{t("。", ".")}
             </p>
             <div className="hero__actions">
-              <a className="btn btn--primary" href="#brief">打开今日信号</a>
-              <Link className="btn" href="/network">查看关系网络</Link>
+              <a className="btn btn--primary" href="#brief">{t("打开今日信号", "Read today’s brief")}</a>
+              <Link className="btn" href="/network">{t("查看关系网络", "Explore the news network")}</Link>
             </div>
           </div>
           <HeroArt />
                   </section>
 
-        <section className="band surface-marble" id="brief" aria-label="今日信号">
+        <section className="band surface-marble" id="brief" aria-label={t("今日信号", "Today’s stories")}>
           <div className="band__inner">
             <div className="band__intro">
-              <h2>信号不是结论，是值得追的线索。</h2>
-              <p className="band__aside">按评分排序，点开读完整判断。</p>
+              <h2>{t("信号不是结论，是值得追的线索。", "The stories worth following")}</h2>
+              <p className="band__aside">{t("按评分排序，点开读完整判断。", "Browse by score and open a story for the full analysis.")}</p>
             </div>
 
             {topStories.map((story) => (
@@ -129,12 +123,12 @@ export default async function Home() {
                     className="band__cell"
                   >
                     <span className="band__score">{story.score?.toFixed(1) ?? "—"}</span>
-                    <h3 lang="zh-CN">{title.zh}</h3>
-                    <span className="band__title-alt" lang="en">{title.en}</span>
-                    <p className="band__summary">{summaryOf(story)}</p>
+                    <h3 lang={reportLanguage === "en" ? "en" : "zh-CN"}>{reportLanguage === "en" ? title.en : title.zh}</h3>
+                    {reportLanguage === "bilingual" ? <span className="band__title-alt" lang="en">{title.en}</span> : null}
+                    <p className="band__summary">{storySummary(story, reportLanguage, 140)}</p>
                     <span className="band__meta">
                       <span>{story.source}</span>
-                      <time dateTime={story.published_at}>{shortTime(story.published_at)}</time>
+                      <time dateTime={story.published_at}>{shortTime(story.published_at, language)}</time>
                     </span>
                   </Link>
                 );
@@ -144,12 +138,12 @@ export default async function Home() {
             <div className="band__stats">
               <div>
                 <strong>{brief.stats.story_count}</strong>
-                <span>个事件</span>
+                <span>{t("个事件", "stories")}</span>
               </div>
               <p className="band__meta">
-                抓取源 {healthy} / {sourceTotal} 正常
+                {t("抓取源", "Sources")}{" "}{healthy} / {sourceTotal}{" "}{t("正常", "Healthy")}
                 <br />
-                {topDate} 更新
+                {topDate}{" "}{t("更新", "updated")}
               </p>
             </div>
           </div>
@@ -159,8 +153,8 @@ export default async function Home() {
           {remainingSections.map((section) => (
             <section className="section" key={section.id}>
               <div className="section-head">
-                <h2>{section.title}</h2>
-                <span>{section.stories.length} 条</span>
+                <h2>{profileLabel(section.id.replace("profile:", ""), language, section.title)}</h2>
+                <span>{section.stories.length}{" "}{t("条", "stories")}</span>
               </div>
               {section.stories.map((story, index) => (
                 <StoryCard key={story.id} story={story} rank={topStories.length + index + 1} />
@@ -173,14 +167,14 @@ export default async function Home() {
               stories={brief.stories.slice(0, 18)}
               edges={brief.edges}
               height={380}
-              title="从故事里长出来的网络"
-              caption="节点是事件簇，连线来自共享标签。点击节点查看故事。"
+              title={t("从故事里长出来的网络", "Stories in context")}
+              caption={t("节点是事件簇，连线来自共享标签。点击节点查看故事。", "Stories are connected by shared tags. Select a node to read its story.")}
             />
 
             <section className="panel">
               <div className="panel__head">
-                <h2>来源</h2>
-                <span>{sources.length} 个来源有状态</span>
+                <h2>{t("来源", "Sources")}</h2>
+                <span>{sources.length}{" "}{t("个来源有状态", "sources reporting")}</span>
               </div>
               <div className="panel__body">
                 {sources.length ? (
@@ -188,12 +182,12 @@ export default async function Home() {
                     <div className="source-row" key={source.source}>
                       <span className="source-row__name">{source.source}</span>
                       <span className="source-row__count">{source.item_count}</span>
-                      <span className="status-line">{sourceStatus(source.status)}</span>
+                      <span className="status-line">{sourceStatus(t, source.status)}</span>
                       {source.error ? <p className="source-row__error">{source.error}</p> : null}
                     </div>
                   ))
                 ) : (
-                  <p className="status-line">本次运行没有来源健康报告。</p>
+                  <p className="status-line">{t("本次运行没有来源健康报告。", "This run produced no source health report.")}</p>
                 )}
               </div>
             </section>
@@ -201,7 +195,7 @@ export default async function Home() {
 
           {brief.summary_markdown ? (
             <details className="details">
-              <summary>查看 Horizon 原始日报</summary>
+              <summary>{t("查看 Horizon 原始日报", "View the original Horizon brief")}</summary>
               <pre>{brief.summary_markdown}</pre>
             </details>
           ) : null}

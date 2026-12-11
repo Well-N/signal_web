@@ -212,7 +212,8 @@ def test_empty_crawl_does_not_publish_existing_brief(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "test_connection", lambda *_args: None)
     monkeypatch.setattr("src.export.crawl_events.reset_events", lambda: None)
     monkeypatch.setattr("src.export.crawl_events.emit_event", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr("src.storage.manager.StorageManager", lambda **_kwargs: SimpleNamespace(load_config=lambda: {}))
+    config = SimpleNamespace(ai=SimpleNamespace(languages=["zh"]))
+    monkeypatch.setattr("src.storage.manager.StorageManager", lambda **_kwargs: SimpleNamespace(load_config=lambda: config))
 
     class EmptyOrchestrator:
         def __init__(self, *_args, **_kwargs):

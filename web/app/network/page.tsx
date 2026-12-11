@@ -1,3 +1,4 @@
+import { getLocale } from "@/lib/locale-server";
 import Link from "next/link";
 import { storyDisplayTitle } from "../../lib/story-title";
 import { AppHeader } from "../../components/AppHeader";
@@ -9,12 +10,13 @@ import { loadBrief } from "../../lib/data";
 export const dynamic = "force-dynamic";
 
 export default async function NetworkPage() {
+  const { t, language } = await getLocale();
   const result = await loadBrief();
   if (!result.brief) {
     return (
       <div className="app-shell app-shell--warm">
         <AppHeader active="网络" themeSwitch />
-        <EmptyBrief message={result.error || "没有可显示的数据。"} sourcePath={result.sourcePath} />
+        <EmptyBrief message={result.error || t("没有可显示的数据。", "No data to display.")} sourcePath={result.sourcePath} />
       </div>
     );
   }
@@ -26,7 +28,7 @@ export default async function NetworkPage() {
       <div className="app-shell app-shell--warm">
         <AppHeader date={brief.date} active="网络" themeSwitch />
         <EmptyBrief
-          message="这份简报还没有全部分析数据。请运行一次抓取与导出后刷新。"
+          message={t("这份简报还没有全部分析数据。请运行一次抓取与导出后刷新。", "Run the daily brief again to populate the full network.")}
           sourcePath={result.sourcePath}
         />
       </div>
@@ -37,22 +39,22 @@ export default async function NetworkPage() {
     <div className="app-shell app-shell--warm">
       <AppHeader
         date={brief.date}
-        status={brief.is_sample ? "示例数据" : "真实抓取"}
+        status={brief.is_sample ? t("示例数据", "Sample data") : t("真实抓取", "Live data")}
         active="网络"
         themeSwitch
       />
       <main className="page">
         <header className="page-head">
           <div className="page-head__copy">
-            <h1>信息网络</h1>
-            <p>这里显示本次 AI 分析过的全部新闻，包括未入选日报的条目。连线来自共享标签，点击节点查看事件。</p>
+            <h1>{t("信息网络", "News network")}</h1>
+            <p>{t("这里显示本次 AI 分析过的全部新闻，包括未入选日报的条目。连线来自共享标签，点击节点查看事件。", "Explore every story analyzed in this run. Links indicate shared tags. Select a node to inspect its story.")}</p>
           </div>
-          <Link href="/" className="text-link">返回简报</Link>
+          <Link href="/" className="text-link">{t("返回简报", "Back to the brief")}</Link>
         </header>
 
         {brief.is_sample ? (
           <div className="sample-banner" style={{ marginTop: "var(--space-lg)" }}>
-            当前为界面开发用示例数据。
+            {t("当前为界面开发用示例数据。", "Sample data for interface development.")}
           </div>
         ) : null}
 
@@ -61,13 +63,13 @@ export default async function NetworkPage() {
             stories={analyzedStories}
             edges={analyzedEdges}
             height={480}
-            title="事件关系"
-            caption="节点大小随 AI 评分变化。连线是共享标签，不是重复报道的断言。"
+            title={t("事件关系", "Story connections")}
+            caption={t("节点大小随 AI 评分变化。连线是共享标签，不是重复报道的断言。", "Higher-scoring stories have larger nodes. Links represent shared tags.")}
           />
           <aside className="panel">
             <div className="panel__head">
-              <h2>事件列表</h2>
-              <span>{analyzedStories.length} 个</span>
+              <h2>{t("事件列表", "Stories")}</h2>
+              <span>{analyzedStories.length}{" "}{t("个", "items")}</span>
             </div>
             <div className="network-list">
               {analyzedStories.map((story) => {
@@ -76,8 +78,7 @@ export default async function NetworkPage() {
                   <Link className="network-list__item" key={story.id} href={"/stories/" + encodeURIComponent(story.id)}>
                     <div className="network-list__row">
                       <h3 className="network-list__title">
-                        <span lang="zh-CN">{title.zh}</span>
-                        {title.en ? <span className="bilingual-en" lang="en">{title.en}</span> : null}
+                        <span>{language === "en" && title.en ? title.en : title.zh}</span>
                       </h3>
                       <ScoreBadge score={story.score} />
                     </div>

@@ -3,6 +3,7 @@ import "server-only";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { exportPath } from "./pipeline-paths";
+import { getLocale } from "./locale-server";
 import type { Brief } from "./types";
 
 export type BriefLoadResult = {
@@ -34,6 +35,7 @@ export async function loadWordCloud(): Promise<WordCloudPayload | null> {
 }
 
 export async function loadBrief(): Promise<BriefLoadResult> {
+  const { t } = await getLocale();
   const useDemo = process.env.SIGNALWEB_DEMO === "1";
   const sourcePath = useDemo ? demoPath() : exportPath("latest.json");
 
@@ -48,7 +50,7 @@ export async function loadBrief(): Promise<BriefLoadResult> {
     ) {
       return {
         brief: null,
-        error: "数据格式不符合约定：" + sourcePath,
+        error: t("数据格式不符合约定：", "Invalid brief format: ") + sourcePath,
         sourcePath,
       };
     }
@@ -69,13 +71,13 @@ export async function loadBrief(): Promise<BriefLoadResult> {
     ) {
       return {
         brief: null,
-        error: "今天的简报还没有生成。请先运行 Horizon 抓取与导出。",
+        error: t("还没有生成日报。请先运行一次抓取与分析。", "No brief has been generated yet. Run news collection and analysis first."),
         sourcePath,
       };
     }
     return {
       brief: null,
-      error: "读取简报失败：" + (error instanceof Error ? error.message : String(error)),
+      error: t("读取简报失败：", "Could not read the brief: ") + (error instanceof Error ? error.message : String(error)),
       sourcePath,
     };
   }

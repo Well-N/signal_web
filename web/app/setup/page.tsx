@@ -1,15 +1,19 @@
 "use client";
 
+import { useLocale } from "@/components/LocaleProvider";
+
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppHeader } from "../../components/AppHeader";
 import { NEWS_TOPICS } from "@/lib/news-topics";
+import { defaultReportLanguage, profileLabel, reportLanguageCookie, reportLanguageOf, uiLanguageOf, type ReportLanguage } from "@/lib/locale";
+import { useRouter } from "next/navigation";
 
 type Settings = {
   endpoint: string;
   model: string;
   time: string;
-  language: string;
+  report_language: ReportLanguage;
   schedule_enabled: boolean;
   headers?: Record<string, string>;
   notify_feishu?: boolean;
@@ -86,6 +90,34 @@ function isGoogleNewsSearchFeed(value: string) {
   }
 }
 
+const ENGLISH_SETTINGS_LABELS: Record<string, string> = {
+  "网格档案": "Grid Archive",
+  "暗房": "Darkroom",
+  "手作工坊": "Atelier",
+  "孔版印刷": "Risograph",
+  "白纸、群青与瑞士红，像一张现代主义展册。": "White paper, ultramarine, and Swiss red.",
+  "暖黑纸、纤维白与一盏琥珀安全灯，安静而克制。": "Warm black paper, off-white, and amber.",
+  "亚麻纸、深褐字与石板蓝，像一本安静的造物目录。": "Linen paper, dark brown type, and slate blue.",
+  "蓝墨、荧光粉与错位套印，像一份小出版社的日报。": "Blue ink, fluorescent pink, and offset printing.",
+  "准备运行": "Preparing",
+  "正在运行": "Running",
+  "抓取来源": "News sources",
+  "AI 分析": "AI analysis",
+  "筛选与去重": "Filtering and deduplicating",
+  "补充背景": "Adding context",
+  "生成日报": "Generating the daily brief",
+  "生成 PDF": "Generating the PDF",
+  "完成": "Complete",
+  "运行失败": "Run failed",
+  "飞书": "Feishu",
+  "企业微信": "WeCom",
+  "中转站或自定义地址": "Custom endpoint or gateway",
+  "月之暗面 Kimi": "Moonshot Kimi",
+  "智谱 GLM": "Zhipu GLM",
+  "阿里云百炼": "Alibaba Cloud Model Studio",
+  "硅基流动": "SiliconFlow"
+};
+
 const PDF_STYLE_OPTIONS = [
   { id: "grid", name: "网格档案", description: "白纸、群青与瑞士红，像一张现代主义展册。" },
   { id: "darkroom", name: "暗房", description: "暖黑纸、纤维白与一盏琥珀安全灯，安静而克制。" },
@@ -110,11 +142,11 @@ const DELIVERY_CHANNEL_LABELS: Record<string, string> = {
   wecom: "企业微信",
 };
 
-function formatRunTime(value?: string) {
+function formatRunTime(language: string, value?: string) {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat(language === "en" ? "en-US" : "zh-CN", {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -155,19 +187,55 @@ function providerForEndpoint(value: string) {
   return PROVIDERS.find((provider) => provider.endpoint && provider.endpoint === clean)?.id ?? "";
 }
 
-function parseHeaders(value: string): Record<string, string> {
+function parseHeaders(value: string, invalidMessage: string): Record<string, string> {
   const text = value.trim();
   if (!text) return {};
   const parsed = JSON.parse(text) as unknown;
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("额外请求头必须是 JSON 对象");
+    throw new Error(invalidMessage);
   }
   return Object.fromEntries(
     Object.entries(parsed as Record<string, unknown>).map(([name, headerValue]) => [name, String(headerValue)]),
   );
 }
 
+function rememberReportLanguage(value: ReportLanguage) {
+  document.cookie = `${reportLanguageCookie}=${value}; Path=/; Max-Age=31536000; SameSite=Strict`;
+}
+
 export default function SetupPage() {
+  const { t, language, changeLanguage } = useLocale();
+  const router = useRouter();
+  const [reportLanguage, setReportLanguage] = useState<ReportLanguage>(defaultReportLanguage);
+  const [languageSaving, setLanguageSaving] = useState(false);
+  const [languageMessage, setLanguageMessage] = useState("");
+  const reportLanguageEdited = useRef(false);
+  const settingLabel = (name: string) => language === "en" ? ENGLISH_SETTINGS_LABELS[name] ?? name : name;
+  const topicName = (topic: (typeof NEWS_TOPICS)[number]) => profileLabel(topic.id, language, topic.label);
+
+  async function saveReportLanguage() {
+    setLanguageSaving(true);
+    setLanguageMessage("");
+    try {
+      const response = await fetch("/api/setup/delivery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ report_language: reportLanguage }),
+      });
+      const payload = await response.json();
+      if (!response.ok || !payload.ok) {
+        throw new Error(payload.error || t("报告语言保存失败。", "Could not save the report language."));
+      }
+      reportLanguageEdited.current = false;
+      rememberReportLanguage(reportLanguage);
+      setLanguageMessage(t("报告语言已保存。", "Report language saved."));
+      router.refresh();
+    } catch (error) {
+      setLanguageMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLanguageSaving(false);
+    }
+  }
   const [endpoint, setEndpoint] = useState("");
   const [provider, setProvider] = useState("");
   const [headers, setHeaders] = useState("");
@@ -208,7 +276,7 @@ export default function SetupPage() {
   const headersTouched = useRef(false);
   const pendingRunStartedAt = useRef<number | null>(null);
 
-  async function loadStatus() {
+  const loadStatus = useCallback(async () => {
     try {
       const response = await fetch("/api/setup", { cache: "no-store" });
       const payload = (await response.json()) as StatusEnvelope;
@@ -245,11 +313,16 @@ export default function SetupPage() {
           setRunStartedAt(null);
           setRunProgress((current) =>
             current?.state === "running"
-              ? { ...current, state: "failed", stage: "failed", percent: 100, error: "运行未能启动或已意外中断" }
+              ? { ...current, state: "failed", stage: "failed", percent: 100, error: t("运行未能启动或已意外中断", "The run did not start or was interrupted.") }
               : current,
           );
         }
         if (payload.status.settings) {
+          if (!reportLanguageEdited.current) {
+            const saved = payload.status.settings.report_language;
+            setReportLanguage(saved);
+            rememberReportLanguage(saved);
+          }
           setEndpoint(payload.status.settings.endpoint);
           setModel(payload.status.settings.model);
           setTime(payload.status.settings.time);
@@ -271,7 +344,7 @@ export default function SetupPage() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
-  }
+  }, [t]);
 
   useEffect(() => {
     // Initial status hydration reads a local runner status endpoint.
@@ -291,7 +364,7 @@ export default function SetupPage() {
         setSourceError(caught instanceof Error ? caught.message : String(caught));
       }
     })();
-  }, []);
+  }, [loadStatus]);
 
   useEffect(() => {
     const bridge = (
@@ -320,7 +393,7 @@ export default function SetupPage() {
       }
     ).signalweb;
     if (!bridge?.setStartup) {
-      setDeliveryError("开机自启动只能在桌面应用里设置。");
+      setDeliveryError(t("开机自启动只能在桌面应用里设置。", "Launch at login can be configured in the desktop app."));
       return;
     }
     setStartupBusy(true);
@@ -328,11 +401,11 @@ export default function SetupPage() {
     setStartupEnabled(enabled);
     try {
       const result = await bridge.setStartup(enabled);
-      if (Boolean(result) !== enabled) throw new Error("开机自启动设置没有生效，请检查系统启动项。");
-      setDeliveryMessage(result ? "已开启开机自启动。" : "已关闭开机自启动。");
+      if (Boolean(result) !== enabled) throw new Error(t("开机自启动设置没有生效，请检查系统启动项。", "The login setting did not take effect. Check your system login items."));
+      setDeliveryMessage(result ? t("已开启开机自启动。", "Launch at login enabled.") : t("已关闭开机自启动。", "Launch at login disabled."));
     } catch (caught) {
       setStartupEnabled(!enabled);
-      setDeliveryError(caught instanceof Error ? caught.message : "开机自启动设置失败");
+      setDeliveryError(caught instanceof Error ? caught.message : t("开机自启动设置失败", "Could not update launch at login."));
     } finally {
       setStartupBusy(false);
     }
@@ -353,12 +426,12 @@ export default function SetupPage() {
       });
       const payload = (await response.json()) as Record<string, unknown>;
       if (!response.ok || payload.ok !== true) {
-        throw new Error(String(payload.error || "设置更新失败"));
+        throw new Error(String(payload.error || t("设置更新失败", "Could not update settings.")));
       }
       setDeliveryMessage(
         option === "schedule_enabled"
-          ? enabled ? "已开启每日自动运行。" : "已取消每日自动运行。"
-          : enabled ? "已开启每日推送。" : "已取消每日推送。",
+          ? enabled ? t("已开启每日自动运行。", "Daily runs enabled.") : t("已取消每日自动运行。", "Daily runs disabled.")
+          : enabled ? t("已开启每日推送。", "Daily notifications enabled.") : t("已取消每日推送。", "Daily notifications disabled."),
       );
     } catch (caught) {
       if (option === "schedule_enabled") setScheduleEnabled(!enabled);
@@ -376,7 +449,7 @@ export default function SetupPage() {
       void loadStatus();
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [polling]);
+  }, [polling, loadStatus]);
 
   useEffect(() => {
     if (!polling) return;
@@ -394,7 +467,7 @@ export default function SetupPage() {
           pendingRunStartedAt.current = null;
           setPolling(false);
           setRunStartedAt(null);
-          if (payload.state === "failed") setError(payload.error || "后台运行失败");
+          if (payload.state === "failed") setError(payload.error || t("后台运行失败", "The background run failed."));
           await loadStatus();
         }
       } catch {
@@ -407,7 +480,7 @@ export default function SetupPage() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [polling, runStartedAt]);
+  }, [polling, runStartedAt, loadStatus, t]);
 
   async function save() {
     const requestedAt = Date.now();
@@ -416,9 +489,9 @@ export default function SetupPage() {
     setMessage("");
     let headerMap: Record<string, string> | undefined;
     try {
-      headerMap = headers.trim() ? parseHeaders(headers) : undefined;
+      headerMap = headers.trim() ? parseHeaders(headers, t("额外请求头必须是 JSON 对象", "Additional headers must be a JSON object.")) : undefined;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "额外请求头格式不对");
+      setError(caught instanceof Error ? caught.message : t("额外请求头格式不对", "Invalid additional headers."));
       setSaving(false);
       return;
     }
@@ -431,23 +504,26 @@ export default function SetupPage() {
           model,
           api_key: apiKey,
           time,
-          language: "zh",
+          report_language: reportLanguage,
           schedule_enabled: scheduleEnabled,
           ...(headerMap === undefined ? {} : { headers: headerMap }),
         }),
       });
       const payload = (await response.json()) as Record<string, unknown>;
       if (!response.ok || payload.ok !== true) {
-        throw new Error(String(payload.error || "配置失败"));
+        throw new Error(String(payload.error || t("配置失败", "Could not save configuration.")));
       }
       setApiKey("");
+      reportLanguageEdited.current = false;
+      rememberReportLanguage(reportLanguage);
+      router.refresh();
       setHeaders("");
       headersTouched.current = false;
       if (payload.run_started === false) {
         pendingRunStartedAt.current = null;
-        setError("配置已保存，但首次抓取未能启动：" + String(payload.run_error || "未知原因"));
+        setError(t("配置已保存，但首次抓取未能启动：", "Settings saved, but the first run could not start: ") + String(payload.run_error || t("未知原因", "Unknown error")));
       } else {
-        setMessage("配置已保存，每日任务已注册，首次抓取正在后台开始。");
+        setMessage(t("配置已保存，每日任务已注册，首次抓取正在后台开始。", "Settings saved. The first run is starting in the background."));
         pendingRunStartedAt.current = requestedAt;
         setRunStartedAt(pendingRunStartedAt.current);
         setRunProgress({ state: "running", stage: "starting", percent: 2 });
@@ -470,15 +546,15 @@ export default function SetupPage() {
     try {
       const response = await fetch("/api/setup/run", { method: "POST" });
       const payload = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(payload.error || "启动失败");
-      setMessage("已启动一次后台抓取，状态会自动刷新。");
+      if (!response.ok) throw new Error(payload.error || t("启动失败", "Could not start."));
+      setMessage(t("已启动一次后台抓取，状态会自动刷新。", "The run has started. Status updates automatically."));
       pendingRunStartedAt.current = requestedAt;
       setRunStartedAt(pendingRunStartedAt.current);
       setRunProgress({ state: "running", stage: "starting", percent: 2 });
       setPolling(true);
     } catch (caught) {
       pendingRunStartedAt.current = null;
-      setError(caught instanceof Error ? caught.message : "启动失败");
+      setError(caught instanceof Error ? caught.message : t("启动失败", "Could not start."));
       setPolling(false);
       setRunProgress({ state: "failed", stage: "failed", percent: 100 });
     } finally {
@@ -488,25 +564,25 @@ export default function SetupPage() {
 
   async function testConnection() {
     if (!endpoint.trim()) {
-      setError("先填 API Base URL，或者在上面的服务商里选一个。");
+      setError(t("先填 API Base URL，或者在上面的服务商里选一个。", "Enter an API base URL or select a provider above."));
       setMessage("");
       return;
     }
     if (!model.trim()) {
-      setError("模型名不能为空。");
+      setError(t("模型名不能为空。", "Enter a model name."));
       setMessage("");
       return;
     }
     if (!apiKey.trim() && !runner?.has_api_key) {
-      setError("先填 API Key 再测试。");
+      setError(t("先填 API Key 再测试。", "Enter an API key before testing."));
       setMessage("");
       return;
     }
     let headerMap: Record<string, string> | undefined;
     try {
-      headerMap = headers.trim() ? parseHeaders(headers) : undefined;
+      headerMap = headers.trim() ? parseHeaders(headers, t("额外请求头必须是 JSON 对象", "Additional headers must be a JSON object.")) : undefined;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "额外请求头格式不对");
+      setError(caught instanceof Error ? caught.message : t("额外请求头格式不对", "Invalid additional headers."));
       setMessage("");
       return;
     }
@@ -531,9 +607,9 @@ export default function SetupPage() {
         model?: string;
       };
       if (!response.ok || payload.ok !== true) {
-        throw new Error(payload.error || "连接测试失败");
+        throw new Error(payload.error || t("连接测试失败", "The connection test failed."));
       }
-      setMessage("连接正常，" + (payload.model || model) + " 可以调用。");
+      setMessage(t("连接正常，", "Connection successful. ") + (payload.model || model) + t("可以调用。", " is available."));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -554,13 +630,13 @@ export default function SetupPage() {
       });
       const payload = (await response.json()) as { ok?: boolean; sources?: SourceConfig; error?: string };
       if (!response.ok || payload.ok !== true) {
-        throw new Error(payload.error || "保存来源失败");
+        throw new Error(payload.error || t("保存来源失败", "Could not save sources."));
       }
       if (payload.sources) setSources(payload.sources);
       setSourceMessage(
         scope === "sections"
-          ? "板块设置已保存，下次运行生效。"
-          : "来源设置已保存，下次运行按新设置抓取。",
+          ? t("板块设置已保存，下次运行生效。", "Topic settings will apply on the next run.")
+          : t("来源设置已保存，下次运行按新设置抓取。", "The new source settings will apply on the next run."),
       );
     } catch (caught) {
       setSourceError(caught instanceof Error ? caught.message : String(caught));
@@ -576,7 +652,7 @@ export default function SetupPage() {
       }
     ).signalweb;
     if (!bridge?.selectFolder) {
-      setDeliveryError("当前是浏览器预览，请直接在输入框填写绝对路径。");
+      setDeliveryError(t("当前是浏览器预览，请直接在输入框填写绝对路径。", "In the browser, enter an absolute path in the text field."));
       return;
     }
     setFolderPicking(true);
@@ -585,7 +661,7 @@ export default function SetupPage() {
       const picked = await bridge.selectFolder();
       if (picked) setReportDir(picked);
     } catch (caught) {
-      setDeliveryError(caught instanceof Error ? caught.message : "无法打开文件夹选择器");
+      setDeliveryError(caught instanceof Error ? caught.message : t("无法打开文件夹选择器", "Could not open the folder picker."));
     } finally {
       setFolderPicking(false);
     }
@@ -593,16 +669,16 @@ export default function SetupPage() {
 
   async function saveDelivery() {
     if (notifyEnabled && notifyFeishu && !feishuWebhook.trim() && !runner?.has_feishu_webhook) {
-      setDeliveryError("启用飞书投递前，需要填写飞书机器人 Webhook。");
+      setDeliveryError(t("启用飞书投递前，需要填写飞书机器人 Webhook。", "Enter a Feishu webhook before enabling delivery."));
       return;
     }
     if (notifyEnabled && notifyWecom && !wecomWebhook.trim() && !runner?.has_wecom_webhook) {
-      setDeliveryError("启用企业微信投递前，需要填写企业微信机器人 Webhook。");
+      setDeliveryError(t("启用企业微信投递前，需要填写企业微信机器人 Webhook。", "Enter a WeCom webhook before enabling delivery."));
       return;
     }
     const retention = Number(retentionDays);
     if (!Number.isInteger(retention) || retention < 0 || retention > 3650) {
-      setDeliveryError("数据保留天数必须是 0 到 3650 之间的整数。");
+      setDeliveryError(t("数据保留天数必须是 0 到 3650 之间的整数。", "Retention must be a whole number between 0 and 3650 days."));
       return;
     }
     setDeliverySaving(true);
@@ -627,11 +703,11 @@ export default function SetupPage() {
       });
       const payload = (await response.json()) as Record<string, unknown>;
       if (!response.ok || payload.ok !== true) {
-        throw new Error(String(payload.error || "投递设置保存失败"));
+        throw new Error(String(payload.error || t("投递设置保存失败", "Could not save delivery settings.")));
       }
       setFeishuWebhook("");
       setWecomWebhook("");
-      setDeliveryMessage("投递设置已保存，定时任务已按新时间更新。");
+      setDeliveryMessage(t("投递设置已保存，定时任务已按新时间更新。", "Delivery settings and the schedule have been updated."));
       await loadStatus();
     } catch (caught) {
       setDeliveryError(caught instanceof Error ? caught.message : String(caught));
@@ -652,9 +728,9 @@ export default function SetupPage() {
       });
       const payload = (await response.json()) as Record<string, unknown>;
       if (!response.ok || payload.ok !== true) {
-        throw new Error(String(payload.error || "PDF 导出失败"));
+        throw new Error(String(payload.error || t("PDF 导出失败", "Could not export the PDF.")));
       }
-      setDeliveryMessage("今日 PDF 已导出：" + String(payload.pdf_path || ""));
+      setDeliveryMessage(t("今日 PDF 已导出：", "PDF exported: ") + String(payload.pdf_path || ""));
       await loadStatus();
     } catch (caught) {
       setDeliveryError(caught instanceof Error ? caught.message : String(caught));
@@ -729,7 +805,7 @@ export default function SetupPage() {
   const pdfStyleOptions = runner?.pdf_styles?.length ? runner.pdf_styles : PDF_STYLE_OPTIONS;
   const selectedPdfStyle = pdfStyleOptions.find((style) => style.id === pdfStyle) || pdfStyleOptions[0];
   const progressPercent = Math.min(100, Math.max(0, runProgress?.percent ?? 2));
-  const progressStage = RUN_STAGE_LABELS[runProgress?.stage ?? "starting"] || "正在运行";
+  const progressStage = settingLabel(RUN_STAGE_LABELS[runProgress?.stage ?? "starting"] || "正在运行");
   const lastRunRunning = Boolean(lastRun && !lastRun.finished_at && !lastRun.error);
 
   return (
@@ -738,14 +814,14 @@ export default function SetupPage() {
       <main className="page">
         <header className="page-head">
           <div className="page-head__copy">
-            <h1>让织讯自己工作</h1>
-            <p>填写一次 API 信息，织讯会把密钥存进系统凭据库，注册每日任务，并立即抓取第一批内容。</p>
+            <h1>{t("让织讯自己工作", "Set up SignalWeb")}</h1>
+            <p>{t("填写一次 API 信息，织讯会把密钥存进系统凭据库，注册每日任务，并立即抓取第一批内容。", "Configure your model once. SignalWeb stores the key in the system credential store and starts your first run.")}</p>
           </div>
-          <Link href="/" className="text-link">返回看板</Link>
+          <Link href="/" className="text-link">{t("返回看板", "Back to the brief")}</Link>
         </header>
 
         {polling || runProgress?.state === "running" ? (
-          <section className="run-progress" aria-live="polite" aria-label="抓取进度">
+          <section className="run-progress" aria-live="polite" aria-label={t("抓取进度", "Run progress")}>
             <div className="run-progress__head">
               <span>{progressStage}</span>
               <strong>{Math.round(progressPercent)}%</strong>
@@ -756,14 +832,44 @@ export default function SetupPage() {
                 style={{ transform: `scaleX(${progressPercent / 100})` }}
               />
             </div>
-            <p>后台抓取和 AI 分析正在运行，完成后会自动刷新。</p>
+            <p>{t("后台抓取和 AI 分析正在运行，完成后会自动刷新。", "Collection and analysis are running in the background. The page refreshes when the run completes.")}</p>
           </section>
         ) : null}
 
         <div className="setup-grid">
           <section className="setup-sheet surface-marble">
             <div className="form-field">
-              <label htmlFor="provider">服务商</label>
+              <label htmlFor="ui-language">{t("界面语言", "Interface language")}</label>
+              <select id="ui-language" className="field" value={language} onChange={(event) => {
+                changeLanguage(uiLanguageOf(event.target.value));
+                router.refresh();
+              }}>
+                <option value="zh">简体中文</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+            <div className="form-field">
+              <label htmlFor="report-language">{t("报告语言", "Report language")}</label>
+              <select id="report-language" className="field" value={reportLanguage} onChange={(event) => {
+                reportLanguageEdited.current = true;
+                setReportLanguage(reportLanguageOf(event.target.value));
+              }}>
+                <option value="zh">简体中文</option>
+                <option value="en">English</option>
+                <option value="bilingual">{t("双语（中文和英文）", "Bilingual (Chinese and English)")}</option>
+              </select>
+              <span className="field-hint">{t("控制日报、PDF 和消息推送。保存后生效。", "Applies to the brief, PDFs, and notifications after you save.")}</span>
+              {configured ? (
+                <div className="actions">
+                  <button className="key" type="button" onClick={saveReportLanguage} disabled={languageSaving}>
+                    {languageSaving ? t("保存中…", "Saving…") : t("保存报告语言", "Save report language")}
+                  </button>
+                  <span role="status">{languageMessage}</span>
+                </div>
+              ) : null}
+            </div>
+            <div className="form-field">
+              <label htmlFor="provider">{t("服务商", "Provider")}</label>
               <select
                 id="provider"
                 value={provider}
@@ -781,11 +887,11 @@ export default function SetupPage() {
                 className="field"
               >
                 {PROVIDERS.map((item) => (
-                  <option key={item.id || "custom"} value={item.id}>{item.name}</option>
+                  <option key={item.id || "custom"} value={item.id}>{settingLabel(item.name)}</option>
                 ))}
               </select>
               <span className="field-hint">
-                选一个服务商会自动填入地址和对应的默认模型。用中转站时选第一项，把中转站给的 Base URL 填到下面，通常以 /v1 结尾。
+                {t("选一个服务商会自动填入地址和对应的默认模型。用中转站时选第一项，把中转站给的 Base URL 填到下面，通常以 /v1 结尾。", "Select a provider to fill in its endpoint and default model. For a gateway, select the custom option and enter its base URL, usually ending in /v1.")}
               </span>
             </div>
             <div className="form-field">
@@ -798,10 +904,10 @@ export default function SetupPage() {
                 autoComplete="url"
                 className="field"
               />
-              <span className="field-hint">需要以 https:// 开头；只支持兼容 /chat/completions 的接口。</span>
+              <span className="field-hint">{t("需要以 https:// 开头；只支持兼容 /chat/completions 的接口。", "Use an HTTPS endpoint compatible with /chat/completions.")}</span>
             </div>
             <div className="form-field">
-              <label htmlFor="model">模型名</label>
+              <label htmlFor="model">{t("模型名", "Model name")}</label>
               <input
                 id="model"
                 value={model}
@@ -819,15 +925,15 @@ export default function SetupPage() {
                 onChange={(event) => setApiKey(event.target.value)}
                 type="password"
                 autoComplete="off"
-                placeholder={runner?.has_api_key ? "已保存，留空则不修改" : "输入 API Key"}
+                placeholder={runner?.has_api_key ? t("已保存，留空则不修改", "Saved. Leave blank to keep it.") : t("输入 API Key", "Enter an API key")}
                 className="field"
               />
               <span className="field-hint">
-                Key 只写入 Windows Credential Manager 或 macOS Keychain，不进入浏览器存储和 JSON 配置文件。
+                {t("Key 只写入 Windows Credential Manager 或 macOS Keychain，不进入浏览器存储和 JSON 配置文件。", "Your key is stored in Windows Credential Manager or macOS Keychain.")}
               </span>
             </div>
             <div className="form-field">
-              <label htmlFor="extra-headers">额外请求头</label>
+              <label htmlFor="extra-headers">{t("额外请求头", "Additional request headers")}</label>
               <textarea
                 id="extra-headers"
                 value={headers}
@@ -842,16 +948,16 @@ export default function SetupPage() {
               />
               <span className="field-hint">
                 {runner?.has_extra_headers && !headers
-                  ? "已保存到系统凭据库；留空保持，输入 {} 可清除。"
-                  : "可选。值会保存在系统凭据库；输入 {} 可清除。"}
+                  ? t("已保存到系统凭据库；留空保持，输入 {} 可清除。", "Saved in the system credential store. Leave blank to keep the headers or enter {} to clear them.")
+                  : t("可选。值会保存在系统凭据库；输入 {} 可清除。", "Optional. Headers are saved in the system credential store. Enter {} to clear them.")}
               </span>
             </div>
             <div className="actions">
               <button onClick={save} disabled={saving} className="key key--primary" type="button">
-                {saving ? "保存中…" : "保存并开始运行"}
+                {saving ? t("保存中…", "Saving…") : t("保存并开始运行", "Save and run")}
               </button>
               <button onClick={testConnection} disabled={testing} className="key" type="button">
-                {testing ? "测试中…" : "测试连接"}
+                {testing ? t("测试中…", "Testing…") : t("测试连接", "Test connection")}
               </button>
               {configured ? (
                 <button
@@ -860,7 +966,7 @@ export default function SetupPage() {
                   className="key"
                   type="button"
                 >
-                  立即运行一次
+                  {t("立即运行一次", "Run now")}
                 </button>
               ) : null}
             </div>
@@ -871,35 +977,35 @@ export default function SetupPage() {
 
           <aside className="setup-side">
             <section className="setup-status">
-              <h2>配置状态</h2>
-              <p>{configured ? "已完成初始化" : "等待初始化"}</p>
-              <p>{runner?.has_api_key ? "系统凭据库中有 API Key" : "尚未保存 API Key"}</p>
-              <p>{runner?.has_extra_headers ? "系统凭据库中有额外请求头" : "未配置额外请求头"}</p>
+              <h2>{t("配置状态", "Setup status")}</h2>
+              <p>{configured ? t("已完成初始化", "Setup complete") : t("等待初始化", "Awaiting setup")}</p>
+              <p>{runner?.has_api_key ? t("系统凭据库中有 API Key", "API key saved in the system credential store") : t("尚未保存 API Key", "No API key saved")}</p>
+              <p>{runner?.has_extra_headers ? t("系统凭据库中有额外请求头", "Additional headers saved in the system credential store") : t("未配置额外请求头", "No additional headers configured")}</p>
             </section>
             <section className="setup-status">
-              <h2>投递与归档</h2>
-              <p>PDF：{selectedPdfStyle?.name || "网格档案"}</p>
-              <p>每日运行：{runner?.settings?.schedule_enabled ? "开" : "关"}</p>
-              <p>每日推送：{notifyEnabled ? "开" : "关"}</p>
-              <p>开机自启动：{startupAvailable ? (startupEnabled ? "开" : "关") : "仅桌面版"}</p>
-              <p>飞书：{runner?.has_feishu_webhook ? "Webhook 已保存" : "未配置"}</p>
-              <p>企业微信：{runner?.has_wecom_webhook ? "Webhook 已保存" : "未配置"}</p>
+              <h2>{t("投递与归档", "Delivery and archive")}</h2>
+              <p>PDF：{selectedPdfStyle ? settingLabel(selectedPdfStyle.name) : t("网格档案", "Grid Archive")}</p>
+              <p>{t("每日运行：", "Daily runs: ")}{runner?.settings?.schedule_enabled ? t("开", "On") : t("关", "Off")}</p>
+              <p>{t("每日推送：", "Daily notifications: ")}{notifyEnabled ? t("开", "On") : t("关", "Off")}</p>
+              <p>{t("开机自启动：", "Launch at login: ")}{startupAvailable ? (startupEnabled ? t("开", "On") : t("关", "Off")) : t("仅桌面版", "Desktop only")}</p>
+              <p>{t("飞书：", "Feishu: ")}{runner?.has_feishu_webhook ? t("Webhook 已保存", "Webhook saved") : t("未配置", "Not configured")}</p>
+              <p>{t("企业微信：", "WeCom: ")}{runner?.has_wecom_webhook ? t("Webhook 已保存", "Webhook saved") : t("未配置", "Not configured")}</p>
               {runner?.settings?.report_dir ? (
                 <p className="setup-path">{runner.settings.report_dir}</p>
               ) : null}
             </section>
             <section className="setup-status">
-              <h2>最近一次运行</h2>
+              <h2>{t("最近一次运行", "Last run")}</h2>
               {lastRun ? (
                 <>
                   <p className={lastRunRunning || lastRun.ok ? "message--ok" : "message--error"}>
-                    {lastRunRunning ? "正在运行" : lastRun.ok ? "运行成功" : "运行失败"}
+                    {lastRunRunning ? t("正在运行", "Running") : lastRun.ok ? t("运行成功", "Run completed") : t("运行失败", "Run failed")}
                   </p>
                   {lastRunRunning && lastRun.started_at ? (
-                    <p>开始于 {formatRunTime(lastRun.started_at)}</p>
+                    <p>{t("开始于", "Started at")}{" "}{formatRunTime(language, lastRun.started_at)}</p>
                   ) : null}
-                  {lastRun.finished_at ? <p>{formatRunTime(lastRun.finished_at)}</p> : null}
-                  {!lastRunRunning && lastRun.story_count !== undefined ? <p>{lastRun.story_count} 个故事</p> : null}
+                  {lastRun.finished_at ? <p>{formatRunTime(language, lastRun.finished_at)}</p> : null}
+                  {!lastRunRunning && lastRun.story_count !== undefined ? <p>{lastRun.story_count}{" "}{t("个故事", "stories")}</p> : null}
                   {!lastRunRunning && lastRun.pdf_path ? <p className="setup-path">{lastRun.pdf_path}</p> : null}
                   {!lastRunRunning && lastRun.notifications
                     ? Object.entries(lastRun.notifications).map(([channel, result]) => (
@@ -907,8 +1013,8 @@ export default function SetupPage() {
                           className={result.ok ? "message--ok" : "message--error"}
                           key={channel}
                         >
-                          {DELIVERY_CHANNEL_LABELS[channel] || channel}：
-                          {result.ok ? "已发送" : result.error || "发送失败"}
+                          {settingLabel(DELIVERY_CHANNEL_LABELS[channel] || channel)}:{" "}
+                          {result.ok ? t("已发送", "Sent") : result.error || t("发送失败", "Delivery failed")}
                         </p>
                       ))
                     : null}
@@ -917,25 +1023,25 @@ export default function SetupPage() {
                   ) : null}
                 </>
               ) : (
-                <p>还没有运行记录。</p>
+                <p>{t("还没有运行记录。", "No runs yet.")}</p>
               )}
             </section>
             <section className="setup-status">
-              <h2>工作方式</h2>
-              <p>保存 Key，注册系统每日任务，后台运行 Horizon，生成 latest.json，再由看板读取。</p>
+              <h2>{t("工作方式", "How it works")}</h2>
+              <p>{t("保存 Key，注册系统每日任务，后台运行 Horizon，生成 latest.json，再由看板读取。", "SignalWeb runs Horizon in the background and reads the resulting latest.json to display your brief.")}</p>
             </section>
           </aside>
         </div>
 
         <section className="setup-sheet setup-delivery surface-marble" aria-labelledby="delivery-heading">
           <div className="setup-sources__head">
-            <h2 id="delivery-heading">日报投递</h2>
-            <span>时间会立即更新任务，通知与 PDF 从下一次运行生效</span>
+            <h2 id="delivery-heading">{t("日报投递", "Report delivery")}</h2>
+            <span>{t("时间会立即更新任务，通知与 PDF 从下一次运行生效", "Schedule changes apply immediately. Notification and PDF settings apply on the next run.")}</span>
           </div>
 
           <div className="delivery-schedule">
             <div className="form-field">
-              <label htmlFor="daily-time">每日运行时间</label>
+              <label htmlFor="daily-time">{t("每日运行时间", "Daily run time")}</label>
               <input
                 id="daily-time"
                 value={time}
@@ -954,7 +1060,7 @@ export default function SetupPage() {
                 role="switch"
                 className="toggle-switch"
               />
-              每日自动运行
+              {t("每日自动运行", "Run automatically each day")}
             </label>
             <label className="checkbox-row" htmlFor="startup-enabled">
               <input
@@ -966,7 +1072,7 @@ export default function SetupPage() {
                 role="switch"
                 className="toggle-switch"
               />
-              开机自启动
+              {t("开机自启动", "Launch at login")}
             </label>
             <label className="checkbox-row" htmlFor="notify-enabled">
               <input
@@ -978,15 +1084,15 @@ export default function SetupPage() {
                 role="switch"
                 className="toggle-switch"
               />
-              每日推送
+              {t("每日推送", "Daily notifications")}
             </label>
           </div>
 
           <div className="delivery-grid">
             <div className="delivery-pane">
               <div className="delivery-pane__head">
-                <h3>消息通知</h3>
-                <span>可同时启用飞书和企业微信</span>
+                <h3>{t("消息通知", "Notifications")}</h3>
+                <span>{t("可同时启用飞书和企业微信", "Feishu and WeCom can both be enabled.")}</span>
               </div>
 
               <div className="delivery-channel">
@@ -999,7 +1105,7 @@ export default function SetupPage() {
                     checked={notifyFeishu}
                     onChange={(event) => setNotifyFeishu(event.target.checked)}
                   />
-                  飞书机器人
+                  {t("飞书机器人", "Feishu bot")}
                 </label>
                 <input
                   id="feishu-webhook"
@@ -1009,14 +1115,13 @@ export default function SetupPage() {
                   onChange={(event) => setFeishuWebhook(event.target.value)}
                   placeholder={
                     runner?.has_feishu_webhook
-                      ? "已保存，留空不修改"
+                      ? t("已保存，留空不修改", "Saved. Leave blank to keep it.")
                       : "https://open.feishu.cn/open-apis/bot/v2/hook/..."
                   }
                   autoComplete="off"
                 />
                 <span className="field-hint">
-                  接受飞书自定义机器人 Webhook；立即运行和每日运行都会在 PDF 生成后发送摘要。
-                  地址保存在系统凭据库，不写入 JSON。
+                  {t("接受飞书自定义机器人 Webhook；立即运行和每日运行都会在 PDF 生成后发送摘要。 地址保存在系统凭据库，不写入 JSON。", "Enter a Feishu custom bot webhook. Both manual and scheduled runs send a summary after creating the PDF. The webhook is stored in the system credential store.")}
                 </span>
               </div>
 
@@ -1030,7 +1135,7 @@ export default function SetupPage() {
                     checked={notifyWecom}
                     onChange={(event) => setNotifyWecom(event.target.checked)}
                   />
-                  企业微信机器人
+                  {t("企业微信机器人", "WeCom bot")}
                 </label>
                 <input
                   id="wecom-webhook"
@@ -1040,32 +1145,32 @@ export default function SetupPage() {
                   onChange={(event) => setWecomWebhook(event.target.value)}
                   placeholder={
                     runner?.has_wecom_webhook
-                      ? "已保存，留空不修改"
+                      ? t("已保存，留空不修改", "Saved. Leave blank to keep it.")
                       : "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..."
                   }
                   autoComplete="off"
                 />
                 <span className="field-hint">
-                  企业微信机器人会收到同一条信号摘要；两个渠道可以同时开启。
+                  {t("企业微信机器人会收到同一条信号摘要；两个渠道可以同时开启。", "WeCom receives the same digest. Both delivery channels can be enabled.")}
                 </span>
               </div>
             </div>
 
             <div className="delivery-pane">
               <div className="delivery-pane__head">
-                <h3>PDF 归档</h3>
-                <span>每天生成一份可打印日报</span>
+                <h3>{t("PDF 归档", "PDF archive")}</h3>
+                <span>{t("每天生成一份可打印日报", "One printable brief per day")}</span>
               </div>
 
               <div className="form-field">
-                <label htmlFor="report-dir">保存位置</label>
+                <label htmlFor="report-dir">{t("保存位置", "Save location")}</label>
                 <div className="path-row">
                   <input
                     id="report-dir"
                     className="field"
                     value={reportDir}
                     onChange={(event) => setReportDir(event.target.value)}
-                    placeholder={runner?.default_report_dir || "选择或输入绝对路径"}
+                    placeholder={runner?.default_report_dir || t("选择或输入绝对路径", "Choose a folder or enter an absolute path")}
                   />
                   <button
                     type="button"
@@ -1073,16 +1178,16 @@ export default function SetupPage() {
                     onClick={chooseFolder}
                     disabled={folderPicking}
                   >
-                    {folderPicking ? "选择中…" : "选择文件夹"}
+                    {folderPicking ? t("选择中…", "Choosing…") : t("选择文件夹", "Choose folder")}
                   </button>
                 </div>
                 <span className="field-hint">
-                  默认放在文档目录下的 SignalWeb Reports；文件名为 signalweb-日期-风格.pdf。
+                  {t("默认放在文档目录下的 SignalWeb Reports；文件名为 signalweb-日期-风格.pdf。", "PDFs are saved in Documents/SignalWeb Reports by default, using the filename signalweb-date-style.pdf.")}
                 </span>
               </div>
 
               <div className="form-field">
-                <label htmlFor="retention-days">数据保留天数</label>
+                <label htmlFor="retention-days">{t("数据保留天数", "Retention in days")}</label>
                 <input
                   id="retention-days"
                   className="field"
@@ -1094,12 +1199,12 @@ export default function SetupPage() {
                   onChange={(event) => setRetentionDays(event.target.value)}
                 />
                 <span className="field-hint">
-                  每天成功生成日报后，删除早于该天数的日期 JSON、摘要和 PDF；0 表示永久保留。摘要同时用于历史检索。
+                  {t("每天成功生成日报后，删除早于该天数的日期 JSON、摘要和 PDF；0 表示永久保留。摘要同时用于历史检索。", "After a successful run, dated JSON files, summaries, and PDFs older than this limit are removed. Enter 0 to keep them indefinitely.")}
                 </span>
               </div>
 
               <fieldset className="pdf-style-fieldset">
-                <legend>PDF 风格</legend>
+                <legend>{t("PDF 风格", "PDF style")}</legend>
                 <div className="pdf-style-grid">
                   {pdfStyleOptions.map((style) => (
                     <label
@@ -1120,15 +1225,15 @@ export default function SetupPage() {
                       >
                         <span className="pdf-style-preview__mark">PDF</span>
                         <span className="pdf-style-preview__rule" />
-                        <span className="pdf-style-preview__sample">AI 信号日报</span>
+                        <span className="pdf-style-preview__sample">{t("AI 信号日报", "Daily AI brief")}</span>
                       </span>
-                      <span className="pdf-style-name">{style.name}</span>
-                      <span className="pdf-style-desc">{style.description}</span>
+                      <span className="pdf-style-name">{settingLabel(style.name)}</span>
+                      <span className="pdf-style-desc">{settingLabel(style.description)}</span>
                     </label>
                   ))}
                 </div>
                 <span className="field-hint">
-                  当前选择：{selectedPdfStyle?.name || "网格档案"}。风格只影响 PDF，不改变看板。
+                  {t("当前选择：", "Selected style: ")}{selectedPdfStyle ? settingLabel(selectedPdfStyle.name) : t("网格档案", "Grid Archive")}{t("。风格只影响 PDF，不改变看板。", ". This applies to PDFs only.")}
                 </span>
               </fieldset>
             </div>
@@ -1141,7 +1246,7 @@ export default function SetupPage() {
               onClick={saveDelivery}
               disabled={deliverySaving}
             >
-              {deliverySaving ? "保存中…" : "保存投递设置"}
+              {deliverySaving ? t("保存中…", "Saving…") : t("保存投递设置", "Save delivery settings")}
             </button>
             <button
               type="button"
@@ -1149,7 +1254,7 @@ export default function SetupPage() {
               onClick={publishToday}
               disabled={publishing}
             >
-              {publishing ? "导出中…" : "立即导出今日 PDF"}
+              {publishing ? t("导出中…", "Exporting…") : t("立即导出今日 PDF", "Export today’s PDF")}
             </button>
           </div>
           <p
@@ -1162,19 +1267,19 @@ export default function SetupPage() {
 
         <section className="setup-sheet setup-sources surface-marble" aria-labelledby="sources-heading">
           <div className="setup-sources__head">
-            <h2 id="sources-heading">抓取来源</h2>
-            <span>改动从下一次运行开始生效</span>
+            <h2 id="sources-heading">{t("抓取来源", "News sources")}</h2>
+            <span>{t("改动从下一次运行开始生效", "Changes apply on the next run.")}</span>
           </div>
 
           {sources ? (
             <>
               <div className="source-block source-block--keywords">
                 <div className="source-block__head">
-                  <h3>板块设置</h3>
-                  <span>采集开关、关键词与评分</span>
+                  <h3>{t("板块设置", "Topic settings")}</h3>
+                  <span>{t("采集开关、关键词与评分", "Collection switches, keywords, and scores")}</span>
                 </div>
                 <p className="source-note">
-                  美股、A股和世界大事以 Google News RSS 搜索为主，官方 RSS 在下方「RSS 订阅」补充。搜索关键词在这里管理，Google News 源不会重复出现在 RSS 列表。
+                  {t("美股、A股和世界大事以 Google News RSS 搜索为主，官方 RSS 在下方「RSS 订阅」补充。搜索关键词在这里管理，Google News 源不会重复出现在 RSS 列表。", "Manage Google News search terms for U.S. markets, China A-shares, and world news here. Additional RSS feeds appear under RSS subscriptions.")}
                 </p>
                 <div className="section-keyword-grid">
                   {NEWS_TOPICS.map((topic) => {
@@ -1187,8 +1292,8 @@ export default function SetupPage() {
                     const sectionOn = sources.section_enabled[topic.id];
                     const sourceName =
                       topic.id === "ai-news"
-                        ? "Google News 通用检索"
-                        : feed?.name || topic.feedName + "（未创建）";
+                        ? t("Google News 通用检索", "General Google News search")
+                        : feed?.name || topic.feedName + t("（未创建）", " (not created)");
                     const sourceEnabled =
                       topic.id === "ai-news"
                         ? sources.google_news.enabled
@@ -1197,16 +1302,16 @@ export default function SetupPage() {
                       <div className="form-field" key={topic.id}>
                         <div className="section-keyword-title">
                           <label htmlFor={`keyword-${topic.id}`}>
-                            {topic.label}
+                            {topicName(topic)}
                             {!keyword.trim() && sources.section_enabled[topic.id]
-                              ? <span className="keyword-empty-label"> · 未设置</span>
+                              ? <span className="keyword-empty-label">{" "}{t("· 未设置", "· Not set")}</span>
                               : null}
                           </label>
                           <input
                             className="toggle-switch"
                             type="checkbox"
                             role="switch"
-                            aria-label={`采集${topic.label}`}
+                            aria-label={t(`采集${topicName(topic)}`, `Collect ${topicName(topic)}`)}
                             checked={sources.section_enabled[topic.id]}
                             onChange={(event) => updateSectionEnabled(topic.id, event.target.checked)}
                             disabled={sourceSaving}
@@ -1217,8 +1322,8 @@ export default function SetupPage() {
                           className={keyword.trim() ? "field" : "field field--empty-keyword"}
                           value={keyword}
                           rows={1}
-                          placeholder={`点击输入${topic.label}关键词`}
-                          aria-label={`${topic.label}关键词`}
+                          placeholder={t(`点击输入${topicName(topic)}关键词`, `Enter keywords for ${topicName(topic)}`)}
+                          aria-label={t(`${topicName(topic)}关键词`, `${topicName(topic)} keywords`)}
                           onChange={(event) => updateSectionKeyword(topic.id, event.target.value)}
                           onKeyDown={(event) => {
                             if (event.key === "Enter") {
@@ -1228,14 +1333,14 @@ export default function SetupPage() {
                           }}
                         />
                         <div className="section-source">
-                          <span>搜索源</span>
+                          <span>{t("搜索源", "Search source")}</span>
                           <strong>{sourceName}</strong>
                           <span className={sectionOn && sourceEnabled ? "" : "section-source--off"}>
-                            {!sectionOn ? "板块已关闭" : sourceEnabled ? "已启用" : "源未启用"}
+                            {!sectionOn ? t("板块已关闭", "Topic disabled") : sourceEnabled ? t("已启用", "Enabled") : t("源未启用", "Source disabled")}
                           </span>
                           {feed ? (
                             <a href={feed.url} target="_blank" rel="noreferrer" title={feed.url}>
-                              查看搜索源
+                              {t("查看搜索源", "View search source")}
                             </a>
                           ) : null}
                         </div>
@@ -1244,18 +1349,17 @@ export default function SetupPage() {
                   })}
                 </div>
                 <span className="field-hint">
-                  用 OR 连接同义词，也可使用引号、site: 或 when:；进入编辑框会自动放大，按 Enter 保存。
-                  留空则不为此板块发起 Google News 搜索。
+                  {t("用 OR 连接同义词，也可使用引号、site: 或 when:；进入编辑框会自动放大，按 Enter 保存。 留空则不为此板块发起 Google News 搜索。", "Use OR between synonyms, or use quotation marks, site:, or when:. Press Enter to save. Leave the field blank to skip Google News searches for this topic.")}
                 </span>
                 <div className="section-threshold-block">
                   <div className="source-block__head">
-                    <h4>入选评分阈值</h4>
-                    <span>满分 10 分</span>
+                    <h4>{t("入选评分阈值", "Minimum score for the brief")}</h4>
+                    <span>{t("满分 10 分", "Out of 10")}</span>
                   </div>
                   <div className="section-threshold-grid">
                     {NEWS_TOPICS.map((topic) => (
                       <div className="form-field" key={topic.id}>
-                        <label htmlFor={`threshold-${topic.id}`}>{topic.label}</label>
+                        <label htmlFor={`threshold-${topic.id}`}>{topicName(topic)}</label>
                         <input
                           id={`threshold-${topic.id}`}
                           className="field"
@@ -1264,14 +1368,14 @@ export default function SetupPage() {
                           max={10}
                           step={0.5}
                           value={sources.section_thresholds?.[topic.id] ?? ""}
-                          placeholder="不限制"
+                          placeholder={t("不限制", "No minimum")}
                           onChange={(event) => updateSectionThreshold(topic.id, event.target.value)}
                         />
                       </div>
                     ))}
                   </div>
                   <span className="field-hint">
-                    AI 评分低于阈值的新闻不会进入日报；留空表示不限制。阈值从下一次运行开始生效。
+                    {t("AI 评分低于阈值的新闻不会进入日报；留空表示不限制。阈值从下一次运行开始生效。", "Stories below this score are excluded from the next brief. Leave blank to include stories at any score.")}
                   </span>
                 </div>
                 <div className="keyword-save-row">
@@ -1281,9 +1385,9 @@ export default function SetupPage() {
                     onClick={() => void saveSources("sections")}
                     disabled={sourceSaving}
                   >
-                    {sourceSaving ? "保存中…" : "保存板块设置"}
+                    {sourceSaving ? t("保存中…", "Saving…") : t("保存板块设置", "Save topic settings")}
                   </button>
-                  <span>关闭的板块下次运行不采集，飞书日报也不显示。</span>
+                  <span>{t("关闭的板块下次运行不采集，飞书日报也不显示。", "Disabled topics are skipped on the next run and omitted from the Feishu brief.")}</span>
                 </div>
                 <p
                   className={sourceError ? "message message--error" : "message message--ok"}
@@ -1307,7 +1411,7 @@ export default function SetupPage() {
                 </label>
                 <div className="source-block__fields">
                   <div className="form-field">
-                    <label htmlFor="hn-score">最低热度</label>
+                    <label htmlFor="hn-score">{t("最低热度", "Minimum score")}</label>
                     <input
                       id="hn-score"
                       type="number"
@@ -1318,7 +1422,7 @@ export default function SetupPage() {
                     />
                   </div>
                   <div className="form-field">
-                    <label htmlFor="hn-count">取前几条</label>
+                    <label htmlFor="hn-count">{t("取前几条", "Top stories to fetch")}</label>
                     <input
                       id="hn-count"
                       type="number"
@@ -1343,13 +1447,13 @@ export default function SetupPage() {
                       checked={sources.google_news.enabled}
                       onChange={(event) => updateGn({ enabled: event.target.checked })}
                     />
-                    Google News 通用检索
+                    {t("Google News 通用检索", "General Google News search")}
                   </label>
-                  <span>关键词在上方统一设置</span>
+                  <span>{t("关键词在上方统一设置", "Manage keywords in the topic settings above.")}</span>
                 </div>
                 <div className="source-block__fields">
                   <div className="form-field">
-                    <label htmlFor="gn-max">每次条数</label>
+                    <label htmlFor="gn-max">{t("每次条数", "Results per run")}</label>
                     <input
                       id="gn-max"
                       type="number"
@@ -1365,11 +1469,11 @@ export default function SetupPage() {
 
               <div className="source-block">
                 <div className="source-block__head">
-                  <h3>RSS 订阅</h3>
-                  <span>{sources.rss.filter((feed) => !isGoogleNewsSearchFeed(feed.url)).length} 个</span>
+                  <h3>{t("RSS 订阅", "RSS subscriptions")}</h3>
+                  <span>{sources.rss.filter((feed) => !isGoogleNewsSearchFeed(feed.url)).length}{" "}{t("个", "items")}</span>
                 </div>
                 <span className="field-hint">
-                  Google News 市场搜索源由上方「板块设置」管理，此处只列出手动 RSS 订阅。
+                  {t("Google News 市场搜索源由上方「板块设置」管理，此处只列出手动 RSS 订阅。", "Manage Google News searches in Topic settings. This list contains RSS subscriptions.")}
                 </span>
                 <div className="rss-groups">
                   {NEWS_TOPICS.map((topic) => {
@@ -1384,8 +1488,8 @@ export default function SetupPage() {
                     return (
                       <div className="rss-group" key={topic.id}>
                         <div className="rss-group__head">
-                          <h4>{topic.label}</h4>
-                          <span>{rows.length} 个</span>
+                          <h4>{topicName(topic)}</h4>
+                          <span>{rows.length}{" "}{t("个", "items")}</span>
                         </div>
                         <ul className="rss-list">
                           {rows.map(({ feed, index }) => (
@@ -1395,27 +1499,27 @@ export default function SetupPage() {
                                 role="switch"
                                 className="toggle-switch"
                                 checked={feed.enabled}
-                                aria-label="启用这个订阅"
+                                aria-label={t("启用这个订阅", "Enable this subscription")}
                                 onChange={(event) => updateFeed(index, { enabled: event.target.checked })}
                               />
                               <input
                                 className="field"
                                 value={feed.name}
-                                aria-label="订阅名称"
-                                placeholder="名称"
+                                aria-label={t("订阅名称", "Subscription name")}
+                                placeholder={t("名称", "Name")}
                                 onChange={(event) => updateFeed(index, { name: event.target.value })}
                               />
                               <input
                                 className="field"
                                 value={feed.url}
-                                aria-label="RSS 地址"
+                                aria-label={t("RSS 地址", "RSS URL")}
                                 placeholder="https://example.com/feed.xml"
                                 onChange={(event) => updateFeed(index, { url: event.target.value })}
                               />
                               <select
                                 className="field field--topic"
                                 value={feed.profile || "ai-news"}
-                                aria-label="所属主题"
+                                aria-label={t("所属主题", "Topic")}
                                 onChange={(event) => updateFeed(index, { profile: event.target.value })}
                               >
                                 {NEWS_TOPICS.map((option) => (
@@ -1423,7 +1527,7 @@ export default function SetupPage() {
                                 ))}
                               </select>
                               <button type="button" className="key key--small" onClick={() => removeFeed(index)}>
-                                删除
+                                {t("删除", "Delete")}
                               </button>
                             </li>
                           ))}
@@ -1435,14 +1539,14 @@ export default function SetupPage() {
               </div>
 
               <div className="actions">
-                <button type="button" className="key" onClick={addFeed}>添加 RSS</button>
+                <button type="button" className="key" onClick={addFeed}>{t("添加 RSS", "Add RSS feed")}</button>
                 <button
                   type="button"
                   className="key key--primary"
                   onClick={() => void saveSources("all")}
                   disabled={sourceSaving}
                 >
-                  {sourceSaving ? "保存中…" : "保存来源设置"}
+                  {sourceSaving ? t("保存中…", "Saving…") : t("保存来源设置", "Save source settings")}
                 </button>
               </div>
               <p className={sourceError ? "message message--error" : "message message--ok"} aria-live="polite">
@@ -1450,7 +1554,7 @@ export default function SetupPage() {
               </p>
             </>
           ) : (
-            <p className="status-line">{sourceError || "正在读取来源配置…"}</p>
+            <p className="status-line">{sourceError || t("正在读取来源配置…", "Loading source settings…")}</p>
           )}
         </section>
       </main>

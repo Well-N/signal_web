@@ -105,6 +105,12 @@ print("Packaged collection imports and Chinese word cloud: passed")
     }
     console.log(`${route}: passed`);
   }
+  const englishSetup = await fetch(base + "/setup", { headers: { Cookie: "signalweb-ui-language=en" } });
+  const englishHtml = await englishSetup.text();
+  if (!englishSetup.ok || !englishHtml.includes('lang="en"') ||
+      !englishHtml.includes("Interface language") || !englishHtml.includes("Report language")) {
+    throw new Error("The packaged first-run screen did not render both language settings in English");
+  }
   if (fs.existsSync(path.join(resources, "pipeline", "data", "export"))) throw new Error("Developer news must not ship");
   if (fs.existsSync(path.join(resources, "web", "fixtures"))) throw new Error("Demo fixtures must not ship");
   console.log("Packaged Node + Python, static assets and Unicode user directory passed without system developer tools.");

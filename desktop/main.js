@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, session, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const { randomBytes } = require("node:crypto");
 const net = require("node:net");
@@ -179,9 +179,18 @@ function sameStartupArgs(actual, expected) {
   );
 }
 
+async function nativeText(zh, en) {
+  const browserSession = mainWindow?.webContents.session ?? session.defaultSession;
+  const cookies = await browserSession.cookies.get({
+    domain: "127.0.0.1",
+    name: "signalweb-ui-language",
+  });
+  return cookies.some((cookie) => cookie.value === "en") ? en : zh;
+}
+
 ipcMain.handle("signalweb:select-folder", async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: "选择日报保存位置",
+    title: await nativeText("选择日报保存位置", "Choose a folder for reports"),
     properties: ["openDirectory", "createDirectory"],
   });
   return result.canceled ? null : result.filePaths[0] || null;
@@ -334,7 +343,7 @@ async function createWindow() {
     minHeight: 700,
     backgroundColor: "#0b0d10",
     autoHideMenuBar: true,
-    title: "织讯 · SignalWeb",
+    title: await nativeText("织讯 · SignalWeb", "SignalWeb"),
     webPreferences: {
       contextIsolation: true,
       sandbox: true,
@@ -388,7 +397,7 @@ app.whenReady().then(async () => {
     await createWindow();
   } catch (error) {
     dialog.showErrorBox(
-      "织讯启动失败",
+      await nativeText("织讯启动失败", "SignalWeb could not start"),
       error instanceof Error ? error.message : String(error),
     );
     app.quit();

@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Hallmark-styled daily report PDFs.
 
 Token-led report design for SignalWeb. The three presets share the Cobalt
@@ -14,6 +15,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable
+
+from .language import label, profile_label, report_languages, story_text
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT
@@ -422,6 +425,7 @@ class Story:
     title_zh: str
     title_en: str
     summary: str
+    summary_en: str
     score: float | None
     source: str
     category: str
@@ -439,9 +443,13 @@ class Report:
     stories: list[Story]
     sections: list[tuple[str, list[Story]]]
     style: PdfStyle
+    language: str = "zh"
+
+    def text(self, zh: str, en: str) -> str:
+        return label(self.language, zh, en)
 
 
-def _story_for(raw: dict[str, Any]) -> Story:
+def _story_for(raw: dict[str, Any], language: str | None) -> Story:
     artifact = raw.get("artifact") or {}
     blocks = artifact.get("blocks") or []
     summary = next((b.get("content") for b in blocks if b.get("id") == "summary"), None)
@@ -451,7 +459,18 @@ def _story_for(raw: dict[str, Any]) -> Story:
     original = str(raw.get("title") or "").strip()
     title_zh = raw_title if raw_title and _has_cjk(raw_title) else original
     title_en = original if original and original != title_zh else ""
+    summary_en = ""
+    if language is not None:
+        languages = report_languages(language)
+        title_zh = story_text(raw, "title", languages[0])
+        title_en = story_text(raw, "title", "en") if language == "bilingual" else ""
+        field = "summary.content" if any(block.get("id") == "summary" for block in blocks) else "one_liner"
+        summary = story_text(raw, field, languages[0])
+        if language == "bilingual":
+            summary_en = story_text(raw, field, "en")
     category = PROFILE_LABELS.get(str(raw.get("profile") or ""), str(raw.get("profile") or "AI"))
+    if language is not None:
+        category = profile_label(language, str(raw.get("profile") or "other"), category)
     published = ""
     try:
         published = datetime.fromisoformat(str(raw.get("published_at") or "").replace("Z", "+00:00")).astimezone().strftime("%m/%d %H:%M")
@@ -462,6 +481,7 @@ def _story_for(raw: dict[str, Any]) -> Story:
         title_zh=title_zh or "未命名信号",
         title_en=title_en,
         summary=str(summary),
+        summary_en=summary_en,
         score=float(raw["score"]) if raw.get("score") is not None else None,
         source=str(raw.get("source") or "未知来源"),
         category=category,
@@ -470,11 +490,15 @@ def _story_for(raw: dict[str, Any]) -> Story:
     )
 
 
-def load_report(latest_path: Path, style: PdfStyle) -> Report:
+def load_report(latest_path: Path, style: PdfStyle, language: str | None = None) -> Report:
     payload = json.loads(latest_path.read_text(encoding="utf-8"))
     raw_stories = payload.get("stories") or []
-    lookup = {str(raw.get("id")): _story_for(raw) for raw in raw_stories}
+    lookup = {str(raw.get("id")): _story_for(raw, language) for raw in raw_stories}
     date, date_long = _display_date(payload.get("date"))
+    if language == "en":
+        date_long = date
+    elif language == "bilingual":
+        date_long = f"{date_long} / {date}"
     generated = ""
     if payload.get("generated_at"):
         try:
@@ -490,13 +514,15 @@ def load_report(latest_path: Path, style: PdfStyle) -> Report:
         if not group:
             continue
         title = "今日重点" if section.get("id") == "top3" else str(section.get("title") or "更多信号")
+        if language is not None:
+            title = profile_label(language, str(section.get("id", "")).removeprefix("profile:"), title)
         sections.append((title, group))
         seen.update(item.id for item in group)
 
     remaining = [story for story in lookup.values() if story.id not in seen]
     if remaining:
         remaining.sort(key=lambda story: story.score or 0, reverse=True)
-        sections.append(("更多信号", remaining))
+        sections.append((label(language or "zh", "更多信号", "More stories"), remaining))
 
     source_count = int((payload.get("stats") or {}).get("source_count") or len({s.source for s in lookup.values()}))
     fetched = (payload.get("fetch_report") or {}).get("item_count")
@@ -509,6 +535,7 @@ def load_report(latest_path: Path, style: PdfStyle) -> Report:
         stories=list(lookup.values()),
         sections=sections,
         style=style,
+        language=language or "zh",
     )
 
 
@@ -581,7 +608,14 @@ class StoryBlock(Flowable):
             _trim(story.summary, 620 if featured else 360),
             _style(s, "CJK", 10 if featured else 8.8, 16 if featured else 13.5, _color(p.ink_secondary)),
         )
-        meta: list[str] = [f"来源 {story.source}", f"评分 {story.score:.1f}" if story.score is not None else "评分 -"]
+        self.summary_en_p = (
+            Paragraph(
+                _trim(story.summary_en, 620 if featured else 360),
+                _style(s, "CJK", 9 if featured else 8.5, 14, _color(p.ink_secondary), word_wrap="LTR"),
+            )
+            if story.summary_en else None
+        )
+        meta: list[str] = [report.text(f"来源 {story.source}", f"Source: {story.source}"), report.text("评分", "Score") + (f" {story.score:.1f}" if story.score is not None else " —")]
         if story.category:
             meta.append(story.category)
         if story.published:
@@ -600,7 +634,10 @@ class StoryBlock(Flowable):
         parts: list[Paragraph] = [self.title_p]
         if self.alt_p:
             parts.append(self.alt_p)
-        parts.extend([self.summary_p, self.meta_p])
+        parts.append(self.summary_p)
+        if self.summary_en_p:
+            parts.append(self.summary_en_p)
+        parts.append(self.meta_p)
         total = 10
         for index, part in enumerate(parts):
             _, height = part.wrap(self.text_width, availHeight)
@@ -626,7 +663,7 @@ class StoryBlock(Flowable):
         c.drawString(8, self.height - 38, f"{self.story.score:.1f}" if self.story.score is not None else "-")
         c.setFillColor(_color(p.ink_muted))
         c.setFont("CJK", 6.5)
-        c.drawString(8, 18, "信号")
+        c.drawString(8, 18, self.report.text("信号", "Signal"))
         c.setStrokeColor(_color(p.rule))
         c.line(44, 5, 44, self.height - 12)
 
@@ -634,7 +671,10 @@ class StoryBlock(Flowable):
         parts: list[Paragraph] = [self.title_p]
         if self.alt_p:
             parts.append(self.alt_p)
-        parts.extend([self.summary_p, self.meta_p])
+        parts.append(self.summary_p)
+        if self.summary_en_p:
+            parts.append(self.summary_en_p)
+        parts.append(self.meta_p)
         for index, part in enumerate(parts):
             _, height = part.wrap(self.text_width, self.height)
             y -= height
@@ -656,15 +696,18 @@ class ReportBuilder:
         w, h = self.pagesize
         canv.setFillColor(_color(fg))
         canv.setFont("CJK-Bold", 17)
-        canv.drawString(48, h - 66, "织讯")
+        canv.drawString(48, h - 66, self.report.text("织讯", "SignalWeb"))
         canv.setFillColor(_color(muted))
         canv.setFont("Times-Roman", 10)
-        canv.drawString(83, h - 65, "SignalWeb")
+        if self.report.language == "zh":
+            canv.drawString(83, h - 65, "SignalWeb")
         canv.setFont("CJK", 8)
-        canv.drawRightString(w - 48, h - 65, "每日信号")
+        canv.drawRightString(w - 48, h - 65, self.report.text("每日信号", "Daily signals"))
 
     def _cover_lead(self, canv: canvas.Canvas, x: float, y: float, width: float, color: str, size: float = 11) -> float:
-        lead = f"从 {self.report.fetched} 条抓取内容中筛选出 {len(self.report.stories)} 个信号，覆盖 {self.report.source_count} 个来源。" if self.report.fetched is not None else f"本期收录 {len(self.report.stories)} 个信号，来自 {self.report.source_count} 个来源。"
+        count = len(self.report.stories)
+        sources = self.report.source_count
+        lead = self.report.text(f"本期收录 {count} 个信号，来自 {sources} 个来源。", f"This issue covers {count} stories from {sources} sources.")
         style = ParagraphStyle(
             f"cover-lead-{self.style.id}-{x}-{y}",
             fontName="CJK",
@@ -691,7 +734,7 @@ class ReportBuilder:
     ) -> None:
         canv.setFillColor(_color(muted))
         canv.setFont("CJK", 8)
-        canv.drawString(x, top, "本期重点")
+        canv.drawString(x, top, self.report.text("本期重点", "Top stories"))
         canv.setStrokeColor(_color(muted))
         canv.setLineWidth(0.6)
         canv.line(x, top - 8, x + width, top - 8)
@@ -712,9 +755,9 @@ class ReportBuilder:
         p = s.palette
         w, h = self.pagesize
         canv.saveState()
-        canv.setTitle(f"织讯 · {self.report.date} · AI 信号日报")
+        canv.setTitle(self.report.text(f"织讯 · {self.report.date} · AI 信号日报", f"SignalWeb · {self.report.date} · AI news brief"))
         canv.setAuthor("SignalWeb")
-        canv.setSubject("每日 AI 信号日报")
+        canv.setSubject(self.report.text("每日 AI 信号日报", "Daily AI news brief"))
         canv.setFillColor(_color(p.cover_bg))
         canv.rect(0, 0, w, h, stroke=0, fill=1)
 
@@ -728,23 +771,23 @@ class ReportBuilder:
             canv.setFont("Times-Bold", 58)
             canv.drawString(48, h - 292, self.report.date)
             canv.setFont("CJK-Bold", 24)
-            canv.drawString(50, h - 336, "AI 信号日报")
+            canv.drawString(50, h - 336, self.report.text("AI 信号日报", "AI news brief"))
             canv.setFillColor(_color(p.cover_muted))
             canv.setFont("CJK", 10)
             canv.drawString(50, h - 360, self.report.date_long)
             self._cover_wordmark(canv, p.cover_fg, p.cover_muted)
             canv.setFillColor(_color(p.accent_ink))
             canv.setFont("CJK", 8)
-            canv.drawRightString(w - 48, h - 65, "每日信号")
+            canv.drawRightString(w - 48, h - 65, self.report.text("每日信号", "Daily signals"))
             self._cover_lead(canv, 50, h - 398, 238, p.cover_muted, 9.5)
             canv.setFillColor(_color(p.accent_ink))
             canv.setFont("CJK", 8)
             canv.setFont("CJK", 8)
-            canv.drawString(field_x + 24, h - 66, "本期")
+            canv.drawString(field_x + 24, h - 66, self.report.text("本期", "This issue"))
             canv.setFont("Times-Bold", 40)
             canv.drawString(field_x + 24, h - 130, f"{len(self.report.stories):02d}")
             canv.setFont("CJK", 9)
-            canv.drawString(field_x + 24, h - 154, "个信号")
+            canv.drawString(field_x + 24, h - 154, self.report.text("个信号", "Stories"))
             self._cover_top3(
                 canv,
                 field_x + 24,
@@ -757,15 +800,15 @@ class ReportBuilder:
             )
             canv.setFillColor(_color(p.accent_ink))
             canv.setFont("CJK", 8)
-            canv.drawString(field_x + 24, 170, f"{self.report.source_count} 个来源")
-            canv.drawString(field_x + 24, 154, f"{self.report.generated or '--:--'} 抓取")
+            canv.drawString(field_x + 24, 170, self.report.text(f"{self.report.source_count} 个来源", f"{self.report.source_count} sources"))
+            canv.drawString(field_x + 24, 154, self.report.text(f"{self.report.generated or '--:--'} 抓取", f"Collected {self.report.generated or '--:--'}"))
         elif s.motif == "darkroom":
             self._cover_wordmark(canv, p.cover_fg, p.cover_muted)
             canv.setFillColor(_color(p.cover_fg))
             canv.setFont("Times-Bold", 62)
             canv.drawString(48, h - 280, self.report.date)
             canv.setFont("CJK-Bold", 22)
-            canv.drawString(50, h - 322, "AI 信号日报")
+            canv.drawString(50, h - 322, self.report.text("AI 信号日报", "AI news brief"))
             canv.setFillColor(_color(p.accent))
             canv.rect(48, h - 344, 42, 3, stroke=0, fill=1)
             canv.setFillColor(_color(p.cover_muted))
@@ -778,9 +821,9 @@ class ReportBuilder:
             canv.line(48, 155, w - 48, 155)
             canv.setFont("CJK", 8)
             canv.setFillColor(_color(p.cover_muted))
-            canv.drawString(48, 130, "已收录信号")
-            canv.drawString(220, 130, "来源")
-            canv.drawString(360, 130, "抓取时间")
+            canv.drawString(48, 130, self.report.text("已收录信号", "Stories"))
+            canv.drawString(220, 130, self.report.text("来源", "Sources"))
+            canv.drawString(360, 130, self.report.text("抓取时间", "Collected at"))
             canv.setFont("Times-Bold", 22)
             canv.setFillColor(_color(p.cover_fg))
             canv.drawString(48, 99, f"{len(self.report.stories):02d}")
@@ -792,7 +835,7 @@ class ReportBuilder:
             canv.setFont("Times-Roman", 64)
             canv.drawString(48, h - 275, self.report.date)
             canv.setFont("CJK", 22)
-            canv.drawString(50, h - 315, "AI 信号日报")
+            canv.drawString(50, h - 315, self.report.text("AI 信号日报", "AI news brief"))
             canv.setFillColor(_color(p.cover_muted))
             canv.setFont("CJK", 9.5)
             canv.drawString(50, h - 338, self.report.date_long)
@@ -810,7 +853,7 @@ class ReportBuilder:
             canv.line(w - 268, 292, w - 268, 438)
             canv.setFillColor(_color(p.cover_muted))
             canv.setFont("CJK", 8)
-            canv.drawString(w - 256, 416, "本期重点")
+            canv.drawString(w - 256, 416, self.report.text("本期重点", "Top stories"))
             for index, story in enumerate(self.report.stories[:3]):
                 row_y = 390 - index * 30
                 canv.setFillColor(_color(p.cover_muted))
@@ -824,9 +867,9 @@ class ReportBuilder:
             canv.line(48, 160, w - 48, 160)
             canv.setFont("CJK", 8)
             canv.setFillColor(_color(p.cover_muted))
-            canv.drawString(48, 132, "已收录信号")
-            canv.drawString(210, 132, "来源")
-            canv.drawString(340, 132, "抓取时间")
+            canv.drawString(48, 132, self.report.text("已收录信号", "Stories"))
+            canv.drawString(210, 132, self.report.text("来源", "Sources"))
+            canv.drawString(340, 132, self.report.text("抓取时间", "Collected at"))
             canv.setFont("Times-Roman", 22)
             canv.setFillColor(_color(p.cover_fg))
             canv.drawString(48, 100, f"{len(self.report.stories):02d}")
@@ -843,7 +886,7 @@ class ReportBuilder:
             canv.setFont("CJK-Bold", 52)
             canv.drawString(48, h - 296, "AI")
             canv.setFont("CJK", 26)
-            canv.drawString(50, h - 338, "信号日报")
+            canv.drawString(50, h - 338, self.report.text("信号日报", "Daily brief"))
             canv.setFillColor(_color(p.cover_fg))
             canv.setFont("Times-Roman", 52)
             canv.drawString(48, h - 402, self.report.date)
@@ -853,9 +896,9 @@ class ReportBuilder:
             canv.rect(48, 84, w - 96, 50, stroke=0, fill=1)
             canv.setFillColor(_color(p.accent_ink))
             canv.setFont("CJK", 8)
-            canv.drawString(62, 116, "已收录信号")
-            canv.drawString(220, 116, "来源")
-            canv.drawString(350, 116, "抓取时间")
+            canv.drawString(62, 116, self.report.text("已收录信号", "Stories"))
+            canv.drawString(220, 116, self.report.text("来源", "Sources"))
+            canv.drawString(350, 116, self.report.text("抓取时间", "Collected at"))
             canv.setFont("Times-Bold", 20)
             canv.drawString(62, 92, f"{len(self.report.stories):02d}")
             canv.drawString(220, 92, f"{self.report.source_count:02d}")
@@ -881,7 +924,7 @@ class ReportBuilder:
             canv.restoreState()
         canv.setFillColor(_color(p.ink))
         canv.setFont("CJK-Bold", 9)
-        canv.drawString(48, h - 34, "织讯")
+        canv.drawString(48, h - 34, self.report.text("织讯", "SignalWeb"))
         canv.setFont("Times-Roman", 8)
         canv.setFillColor(_color(p.ink_muted))
         canv.drawString(77, h - 34, "SignalWeb")
@@ -892,7 +935,7 @@ class ReportBuilder:
         canv.line(48, 38, w - 48, 38)
         canv.setFont("CJK", 7.4)
         canv.setFillColor(_color(p.ink_muted))
-        canv.drawString(48, 22, "每日信号")
+        canv.drawString(48, 22, self.report.text("每日信号", "Daily signals"))
         canv.drawRightString(w - 48, 22, f"{doc.page - 1:02d}")
         canv.restoreState()
 
@@ -904,7 +947,7 @@ class ReportBuilder:
         doc = BaseDocTemplate(
             str(self.output),
             pagesize=self.pagesize,
-            title=f"织讯 · {self.report.date} · AI 信号日报",
+            title=self.report.text(f"织讯 · {self.report.date} · AI 信号日报", f"SignalWeb · {self.report.date} · AI news brief"),
             author="SignalWeb",
             leftMargin=48,
             rightMargin=48,
@@ -932,12 +975,14 @@ class ReportBuilder:
         doc.build(story)
 
 
-def generate_report_pdf(latest_path: Path, output_dir: Path, style_id: str) -> Path:
+def generate_report_pdf(
+    latest_path: Path, output_dir: Path, style_id: str, language: str | None = None
+) -> Path:
     """Generate one PDF and return its path. Raises when the preset is unknown."""
     style = PDF_STYLES.get(style_id)
     if style is None:
         raise ValueError(f"未知 PDF 风格: {style_id}")
-    report = load_report(latest_path, style)
+    report = load_report(latest_path, style, language)
     output_dir = Path(output_dir).expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     date_slug = report.date.replace(".", "-")

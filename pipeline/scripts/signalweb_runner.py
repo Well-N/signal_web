@@ -122,6 +122,11 @@ def validate_retention_days(value: Any) -> int:
 
 
 def normalize_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    from src.report.language import DEFAULT_REPORT_LANGUAGE, REPORT_LANGUAGES
+
+    report_language = settings.setdefault("report_language", DEFAULT_REPORT_LANGUAGE)
+    if report_language not in REPORT_LANGUAGES:
+        raise RunnerError("报告语言必须为英文、简体中文或双语")
     if "notify_enabled" not in settings:
         settings["notify_enabled"] = bool(
             settings.get("notify_feishu") or settings.get("notify_wecom")
@@ -218,6 +223,9 @@ def delivery_field_changes(
         settings["pdf_style"] = style
     if "retention_days" in payload:
         settings["retention_days"] = validate_retention_days(payload["retention_days"])
+    if "report_language" in payload:
+        settings["report_language"] = payload["report_language"]
+        normalize_settings(settings)
     if "time" in payload:
         settings["time"] = validate_time(str(payload["time"]))
     if "schedule_enabled" in payload:
@@ -388,6 +396,7 @@ def validate_settings(payload: dict[str, Any]) -> dict[str, Any]:
         "headers": headers,
         "time": daily_time,
         "language": language,
+        "report_language": payload.get("report_language", "bilingual"),
         "schedule_enabled": bool(payload.get("schedule_enabled", True)),
         "notify_feishu": bool(payload.get("notify_feishu", False)),
         "notify_wecom": bool(payload.get("notify_wecom", False)),
@@ -752,6 +761,10 @@ def _run_pipeline_locked() -> dict[str, Any]:
 
         storage = StorageManager(data_dir=str(ROOT / "data"))
         config = storage.load_config()
+        from src.report.language import report_languages
+
+        report_language = normalize_settings(settings)["report_language"]
+        config.ai.languages = list(report_languages(report_language))
         log_path = ROOT / "data" / "state" / "last_run.log"
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open("w", encoding="utf-8") as log_handle:
@@ -772,7 +785,7 @@ def _run_pipeline_locked() -> dict[str, Any]:
 
         report_dir = Path(settings["report_dir"]).expanduser()
         try:
-            pdf_path = generate_report_pdf(latest_path, report_dir, settings["pdf_style"])
+            pdf_path = generate_report_pdf(latest_path, report_dir, settings["pdf_style"], report_language)
         except Exception as exc:
             raise RunnerError("PDF 生成失败：" + str(exc)) from exc
         try:
@@ -798,6 +811,7 @@ def _run_pipeline_locked() -> dict[str, Any]:
             feishu_enabled=bool(settings.get("notify_enabled")) and bool(settings.get("notify_feishu")),
             wecom_enabled=bool(settings.get("notify_enabled")) and bool(settings.get("notify_wecom")),
             disabled_profiles=orchestrator.disabled_profiles,
+            language=report_language,
         )
         emit_event("stage", stage="pdf", percent=98)
         result = {
@@ -938,7 +952,9 @@ def publish() -> dict[str, Any]:
     from src.report.pdf import generate_report_pdf
 
     latest = json.loads(latest_path.read_text(encoding="utf-8"))
-    pdf_path = generate_report_pdf(latest_path, Path(settings["report_dir"]), settings["pdf_style"])
+    pdf_path = generate_report_pdf(
+        latest_path, Path(settings["report_dir"]), settings["pdf_style"], settings["report_language"]
+    )
     if RUN_STATUS_PATH.exists():
         try:
             last_run = json.loads(RUN_STATUS_PATH.read_text(encoding="utf-8"))

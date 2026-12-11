@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Bodoni_Moda, IBM_Plex_Sans, JetBrains_Mono } from "next/font/google";
+import { getLocale } from "../lib/locale-server";
+import { LocaleProvider } from "../components/LocaleProvider";
 import "./globals.css";
 
 const bodoni = Bodoni_Moda({
@@ -23,14 +25,18 @@ const jetbrains = JetBrains_Mono({
   display: "swap",
 });
 
-export const metadata: Metadata = {
-  title: "织讯 · SignalWeb",
-  description: "AI 资讯信号台：简报、故事与关系网络",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getLocale();
+  return {
+    title: t("织讯 · SignalWeb", "SignalWeb"),
+    description: t("AI 资讯信号台：简报、故事与关系网络", "AI-powered news briefings, stories, and topic networks"),
+  };
+}
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const { language } = await getLocale();
   return (
-    <html lang="zh-CN" className={[bodoni.variable, plex.variable, jetbrains.variable, "h-full antialiased"].join(" ")}>
+    <html lang={language === "en" ? "en" : "zh-CN"} className={[bodoni.variable, plex.variable, jetbrains.variable, "h-full antialiased"].join(" ")}>
       <head>
         <script
           dangerouslySetInnerHTML={{
@@ -39,7 +45,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           }}
         />
       </head>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full"><LocaleProvider initialLanguage={language}>{children}</LocaleProvider></body>
     </html>
   );
 }

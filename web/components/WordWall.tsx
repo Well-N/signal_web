@@ -1,5 +1,7 @@
 "use client";
 
+import { useLocale } from "@/components/LocaleProvider";
+
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 export type WallCloudWord = { text: string; weight: number; count?: number };
@@ -208,6 +210,7 @@ function computeLayout(
 }
 
 export function WordWall({ words }: { words: WallCloudWord[] }) {
+  const { t } = useLocale();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [placed, setPlaced] = useState<PlacedWord[]>([]);
   const [busy, setBusy] = useState(true);
@@ -252,9 +255,9 @@ export function WordWall({ words }: { words: WallCloudWord[] }) {
       ref={hostRef}
       className="word-wall"
       role="img"
-      aria-label={`词墙，共 ${words.length} 个词，鼠标悬停可放大`}
+      aria-label={t(`词墙，共 ${words.length} 个词，鼠标悬停可放大`, `Word cloud with ${words.length} terms. Hover to enlarge.`)}
     >
-      {busy ? <div className="word-wall__loading">正在排布词云</div> : null}
+      {busy ? <div className="word-wall__loading">{t("正在排布词云", "Arranging the word cloud")}</div> : null}
       {placed.map((word, index) => {
         const style: WordStyle = {
           left: `${word.x}px`,

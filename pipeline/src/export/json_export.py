@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from ..models import ContentItem
+from ..report.language import profile_label
 from .wordcloud import build_wordcloud
 
 
@@ -74,12 +75,12 @@ def _story_for(item: ContentItem, language: str) -> dict[str, Any]:
     }
 
 
-def _section_for(stories: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _section_for(stories: list[dict[str, Any]], language: str) -> list[dict[str, Any]]:
     if not stories:
         return []
     top_ids = [story["id"] for story in stories[:3]]
     sections: list[dict[str, Any]] = [
-        {"id": "top3", "title": "今日 Top 3", "story_ids": top_ids}
+        {"id": "top3", "title": "Top 3" if language == "en" else "今日 Top 3", "story_ids": top_ids}
     ]
     grouped: dict[str, list[str]] = {}
     for story in stories:
@@ -103,7 +104,7 @@ def _section_for(stories: list[dict[str, Any]]) -> list[dict[str, Any]]:
         sections.append(
             {
                 "id": f"profile:{key}",
-                "title": titles.get(key, key),
+                "title": profile_label("en", key, key) if language == "en" else titles.get(key, key),
                 "story_ids": story_ids,
             }
         )
@@ -172,9 +173,9 @@ def export_brief_json(
         "date": date,
         "language": language,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "headline": f"AI 信号日报 · {date}",
+        "headline": f"{'Daily AI brief' if language == 'en' else 'AI 信号日报'} · {date}",
         "summary_markdown": summary_markdown,
-        "sections": _section_for(stories),
+        "sections": _section_for(stories, language),
         "stories": stories,
         "edges": _edges_for(stories),
         "analyzed_stories": analyzed_stories,
