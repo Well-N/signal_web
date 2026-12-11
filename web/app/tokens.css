@@ -192,6 +192,9 @@
   --well-bg: var(--cobalt-deep);
   --graph-node: var(--paper);
   --graph-important: #ffd359;
+  --graph-node-high: #ff9d52;
+  --graph-node-mid: #8dbdff;
+  --graph-node-low: #9aabd1;
   --graph-node-soft: var(--node-soft);
   --graph-link: var(--line-strong);
   --graph-text: var(--text-dim);
@@ -221,6 +224,9 @@
   --well-solid: var(--warm-panel);
   --graph-node: var(--warm-ink);
   --graph-important: #e77908;
+  --graph-node-high: #bd6a36;
+  --graph-node-mid: #737bb5;
+  --graph-node-low: #7c8290;
   --graph-node-soft: var(--warm-graph-soft);
   --graph-link: var(--warm-line-strong);
   --graph-text: var(--warm-ink-3);
@@ -250,6 +256,9 @@ html[data-theme="dark"] .app-shell.app-shell--warm {
   --well-solid: #232120;
   --graph-node: #f0e9dd;
   --graph-important: #ffd359;
+  --graph-node-high: #ff9d52;
+  --graph-node-mid: #a0b0f0;
+  --graph-node-low: #a19aaa;
   --graph-node-soft: #8a7f70;
   --graph-link: rgba(240, 233, 221, 0.34);
   --graph-text: rgba(240, 233, 221, 0.5);

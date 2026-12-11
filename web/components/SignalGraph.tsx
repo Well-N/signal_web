@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { storyDisplayTitle } from "../lib/story-title";
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { ForceGraphMethods, ForceGraphProps } from "react-force-graph-2d";
 import type { GraphEdge, Story } from "../lib/types";
 import { useLocale } from "./LocaleProvider";
@@ -19,8 +19,24 @@ const ForceGraph2D = dynamic(async () => {
 }, { ssr: false });
 
 function radiusFor(score: number) {
-  return score >= 8 ? 9 + (score - 8) * 1.8 : 2.8 + Math.max(0, score) * 0.38;
+  const radius = score >= 8 ? 9 + (score - 8) * 1.8 : 2.8 + Math.max(0, score) * 0.38;
+  return radius * 3;
 }
+
+function scoreLevel(score: number) {
+  if (score >= 8) return 4;
+  if (score >= 7) return 3;
+  if (score >= 6) return 2;
+  return score >= 4 ? 1 : 0;
+}
+
+const NODE_COLORS = [
+  "--graph-node-soft",
+  "--graph-node-low",
+  "--graph-node-mid",
+  "--graph-node-high",
+  "--graph-important",
+] as const;
 
 type Props = {
   stories: Story[];
@@ -34,6 +50,15 @@ function token(name: string, element?: Element | null) {
   if (typeof window === "undefined") return "";
   const node = element ?? document.documentElement;
   return getComputedStyle(node).getPropertyValue(name).trim();
+}
+
+type GraphPalette = { nodes: string[]; link: string };
+
+function readGraphPalette(surface: Element | null): GraphPalette {
+  return {
+    nodes: NODE_COLORS.map((name) => token(name, surface)),
+    link: token("--graph-link", surface),
+  };
 }
 
 export function SignalGraph({
@@ -51,16 +76,41 @@ export function SignalGraph({
   const graph = useRef<ForceGraphMethods | undefined>(undefined);
   const fitted = useRef<Story[] | null>(null);
   const configuredGraph = useRef<ForceGraphMethods | undefined>(undefined);
-  const graphPalette = useRef({ accent: "", ink: "", link: "" });
-  const paletteTheme = useRef<string | undefined>(undefined);
+  const graphPalette = useRef<GraphPalette | null>(null);
+
+  const palette = () => {
+    const current = graphPalette.current;
+    // The palette is read from CSS variables, so it can only be built in the browser.
+    // Rebuild it when the theme reloads tokens or hot reload replaces the cached shape.
+    if (!current || !Array.isArray(current.nodes) || current.nodes.length !== NODE_COLORS.length) {
+      graphPalette.current = readGraphPalette(surfaceRef.current);
+    }
+    return graphPalette.current as GraphPalette;
+  };
+
+  useLayoutEffect(() => {
+    graphPalette.current = readGraphPalette(surfaceRef.current);
+    const observer = new MutationObserver(() => {
+      graphPalette.current = readGraphPalette(surfaceRef.current);
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+
   useEffect(() => {
     const element = surfaceRef.current;
     if (!element) return;
+    // D3 leaves a wheel event uncancelled when the zoom is already at its limit.
+    const keepWheelInGraph = (event: WheelEvent) => event.preventDefault();
+    element.addEventListener("wheel", keepWheelInGraph, { passive: false });
     const observer = new ResizeObserver((entries) => {
       setWidth(entries[0].contentRect.width);
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("wheel", keepWheelInGraph);
+    };
   }, []);
   const storyIds = useMemo(() => new Set(stories.map((story) => story.id)), [stories]);
   const nodes = useMemo(
@@ -110,8 +160,11 @@ export function SignalGraph({
           onEngineTick={() => {
             if (graph.current && configuredGraph.current !== graph.current) {
               configuredGraph.current = graph.current;
-              graph.current.d3Force("link")?.distance(24);
-              graph.current.d3Force("charge")?.strength(-16);
+              graph.current.d3Force("link")?.distance(({ source, target }: {
+                source: { score: number };
+                target: { score: number };
+              }) => radiusFor(source.score) + radiusFor(target.score) + 8);
+              graph.current.d3Force("charge")?.strength(({ score }: { score: number }) => -radiusFor(score) * 1.6);
             }
           }}
           onEngineStop={() => {
@@ -120,27 +173,17 @@ export function SignalGraph({
               graph.current.zoomToFit(220, 42);
             }
           }}
-          onRenderFramePre={() => {
-            const theme = document.documentElement.dataset.theme ?? "light";
-            if (paletteTheme.current === theme) return;
-            paletteTheme.current = theme;
-            if (surfaceRef.current) graphPalette.current = {
-              accent: token("--graph-important", surfaceRef.current),
-              ink: token("--graph-node-soft", surfaceRef.current),
-              link: token("--graph-link", surfaceRef.current),
-            };
-          }}
           nodeCanvasObject={(node, ctx) => {
             const n = node as { x?: number; y?: number; score?: number; name?: string };
             if (typeof n.x !== "number" || typeof n.y !== "number") return;
             const score = n.score ?? 0;
             const radius = radiusFor(score);
-            const important = score >= 8;
-            ctx.fillStyle = important ? graphPalette.current.accent : graphPalette.current.ink;
-            if (important) {
+            const level = scoreLevel(score);
+            ctx.fillStyle = palette().nodes[level];
+            if (level >= 3) {
               ctx.beginPath();
-              ctx.arc(n.x, n.y, radius + 5, 0, Math.PI * 2);
-              ctx.globalAlpha = 0.24;
+              ctx.arc(n.x, n.y, radius + (level === 4 ? 8 : 4), 0, Math.PI * 2);
+              ctx.globalAlpha = level === 4 ? 0.24 : 0.16;
               ctx.fill();
               ctx.globalAlpha = 1;
             }
@@ -149,7 +192,7 @@ export function SignalGraph({
             ctx.fill();
           }}
           nodeLabel={(node) => (node as { name?: string }).name ?? ""}
-          linkColor={() => graphPalette.current.link}
+          linkColor={() => palette().link}
           linkWidth={0.6}
           onNodeClick={(node) => {
             const found = stories.find((story) => story.id === (node as { id?: string }).id);
