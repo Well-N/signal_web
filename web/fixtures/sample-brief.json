@@ -22,6 +22,7 @@
     {
       "id": "rss:openai:1",
       "title": "OpenAI 发布面向 Agent 的新工具链",
+      "bilingual": {"title": {"zh": "OpenAI 发布面向 Agent 的新工具链", "en": "OpenAI releases new tools for AI agents"}},
       "url": "https://example.com/openai-agents",
       "source": "Example Feed",
       "source_type": "rss",
@@ -58,6 +59,7 @@
     {
       "id": "rss:arxiv:1",
       "title": "arXiv 新论文提出更便宜的推理缓存方法",
+      "bilingual": {"title": {"zh": "arXiv 新论文提出更便宜的推理缓存方法", "en": "New arXiv paper proposes a lower-cost inference cache"}},
       "url": "https://example.com/arxiv-cache",
       "source": "arXiv cs.AI",
       "source_type": "rss",
@@ -94,6 +96,7 @@
     {
       "id": "rss:hf:1",
       "title": "Hugging Face 开源小型多模态模型",
+      "bilingual": {"title": {"zh": "Hugging Face 开源小型多模态模型", "en": "Hugging Face open-sources a compact multimodal model"}},
       "url": "https://example.com/hf-model",
       "source": "Hugging Face Blog",
       "source_type": "rss",
@@ -130,6 +133,7 @@
     {
       "id": "rss:anthropic:1",
       "title": "Anthropic 更新 Claude 的开发者上下文接口",
+      "bilingual": {"title": {"zh": "Anthropic 更新 Claude 的开发者上下文接口", "en": "Anthropic updates Claude’s context API for developers"}},
       "url": "https://example.com/anthropic-context",
       "source": "Example Feed",
       "source_type": "rss",
@@ -166,6 +170,7 @@
     {
       "id": "hn:agents:1",
       "title": "社区讨论：Agent 记忆系统的真实成本",
+      "bilingual": {"title": {"zh": "社区讨论：Agent 记忆系统的真实成本", "en": "Community discussion explores the cost of agent memory"}},
       "url": "https://example.com/hn-agents",
       "source": "Hacker News",
       "source_type": "hackernews",
@@ -196,6 +201,7 @@
     {
       "id": "google:policy:1",
       "title": "AI 芯片出口规则出现新提案",
+      "bilingual": {"title": {"zh": "AI 芯片出口规则出现新提案", "en": "New proposal would change AI chip export rules"}},
       "url": "https://example.com/policy",
       "source": "Google News",
       "source_type": "google_news",

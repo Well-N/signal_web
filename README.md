@@ -6,6 +6,8 @@
 
 **[下载桌面版](https://github.com/Well-N/signal_web/releases/latest)** · [查看全部版本](https://github.com/Well-N/signal_web/releases) · [反馈问题](https://github.com/Well-N/signal_web/issues)
 
+![织讯简报首页，使用示例数据展示蓝白界面和今日重点新闻](docs/images/homepage.webp)
+
 ## 在织讯里可以做什么
 
 | 入口 | 你会看到 |
