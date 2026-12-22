@@ -33,6 +33,7 @@
 - React 19.3 — MIT
 - Tailwind CSS 4 — MIT
 - react-force-graph-2d 1.29 — MIT
+- d3-force-3d 3.0.6 — MIT
 - Motion 14 — MIT
 
 ## 字体

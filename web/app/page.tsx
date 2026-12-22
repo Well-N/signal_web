@@ -168,7 +168,7 @@ export default async function Home() {
               edges={brief.edges}
               height={380}
               title={t("从故事里长出来的网络", "Stories in context")}
-              caption={t("节点是事件簇，连线来自共享标签。点击节点查看故事。", "Stories are connected by shared tags. Select a node to read its story.")}
+              caption={t("连线表示共享标签。悬停或点击节点，查看它的全部关联。", "Links represent shared tags. Hover or tap a node to see all its connections.")}
             />
 
             <section className="panel">

@@ -64,7 +64,7 @@ export default async function NetworkPage() {
             edges={analyzedEdges}
             height={480}
             title={t("事件关系", "Story connections")}
-            caption={t("节点大小随 AI 评分变化。连线是共享标签，不是重复报道的断言。", "Higher-scoring stories have larger nodes. Links represent shared tags.")}
+            caption={t("节点越大，AI 评分越高。悬停或点击节点，查看它的全部关联。", "Larger nodes have higher AI scores. Hover or tap a node to see all its connections.")}
           />
           <aside className="panel">
             <div className="panel__head">
